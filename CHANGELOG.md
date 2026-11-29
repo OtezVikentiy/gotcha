@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-11-29
+
 ### Fixed
 - Every ClickHouse system log enabled by default now has a TTL in the shipped
   configuration. part_log, error_log, query_thread_log and query_views_log
