@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Every ClickHouse system log enabled by default now has a TTL in the shipped
+  configuration. part_log, error_log, query_thread_log and query_views_log
+  previously grew without a limit — on a live instance part_log alone reached
+  over 1 GiB — and the situational logs (asynchronous_insert_log,
+  query_metric_log, opentelemetry_span_log, backup_log, blob_storage_log) are
+  now bounded as well. crash_log is deliberately left without a TTL: crash
+  evidence must survive the incident. In the small profile
+  (docker-compose.small.yml), part_log, query_thread_log and query_views_log
+  are additionally disabled, joining the other heavy logs. Applying the new
+  definitions can make ClickHouse rotate an existing log table: after the
+  upgrade, check
+  `SELECT name FROM system.tables WHERE database = 'system' AND name LIKE '%log%'` —
+  tables with a numeric suffix (like `error_log_0`) are no longer written and
+  are never cleaned up by themselves; `DROP TABLE` on them returns the disk
+  space immediately.
+
 ## [1.9.1] - 2026-11-27
 
 ### Security

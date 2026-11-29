@@ -5,12 +5,16 @@
          такие настройки живут в 10-small.xml и включаются оверлеем
          docker-compose.small.yml только для стеснённых инсталляций.
 
-         Смысл этого файла один: ограничить рост системных логов.
-         По умолчанию у trace_log, text_log, asynchronous_metric_log,
-         query_log и latency_log НЕТ TTL — они растут бесконечно.
-         На боевом инстансе это дало 579 МБ системных логов против 543 КБ
-         данных приложения и постоянную перезапись при мержах.
-         Бесконечный рост вреден на любом железе, поэтому TTL — здесь.
+         Смысл этого файла один: ограничить рост системных логов —
+         без TTL они растут бесконечно. На боевом инстансе это дало
+         579 МБ системных логов против 543 КБ данных приложения и
+         постоянную перезапись при мержах.
+
+         Инвариант: TTL у каждого системного лога, включённого в
+         стоковом config.xml. Исключения: crash_log — следы падений
+         ничтожны, TTL не ставим; session_log в стоке выключен, а
+         секция в config.d включила бы его — не добавляем никогда.
+         Оговорка: у opentelemetry_span_log TTL живёт внутри <engine>.
 
          Сами логи НЕ отключаем: trace_log нужен, чтобы профилировать
          медленные запросы, text_log — чтобы разбирать инциденты.
@@ -43,4 +47,42 @@
     <processors_profile_log>
         <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
     </processors_profile_log>
+
+    <part_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </part_log>
+
+    <query_thread_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </query_thread_log>
+
+    <query_views_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </query_views_log>
+
+    <error_log>
+        <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
+    </error_log>
+
+    <asynchronous_insert_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </asynchronous_insert_log>
+
+    <query_metric_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </query_metric_log>
+
+    <!-- CH отклоняет отдельный <ttl> у системной таблицы с явным engine
+         (BAD_ARGUMENTS) — TTL задаётся внутри определения engine. -->
+    <opentelemetry_span_log>
+        <engine>engine MergeTree PARTITION BY toYYYYMM(finish_date) ORDER BY (finish_date, finish_time_us) TTL finish_date + toIntervalDay(3)</engine>
+    </opentelemetry_span_log>
+
+    <backup_log>
+        <ttl>event_date + INTERVAL 3 DAY DELETE</ttl>
+    </backup_log>
+
+    <blob_storage_log>
+        <ttl>event_date + INTERVAL 30 DAY DELETE</ttl>
+    </blob_storage_log>
 </clickhouse>

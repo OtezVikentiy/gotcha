@@ -9,6 +9,21 @@
 
 ## [Unreleased]
 
+### Исправлено
+- У каждого системного лога ClickHouse, включённого по умолчанию, теперь есть
+  TTL в штатной конфигурации. part_log, error_log, query_thread_log и
+  query_views_log ранее росли без предела — на живом инстансе part_log достиг
+  1+ ГиБ, — ситуативные логи (asynchronous_insert_log, query_metric_log,
+  opentelemetry_span_log, backup_log, blob_storage_log) теперь тоже
+  ограничены. crash_log сознательно оставлен без TTL: следы падений должны
+  переживать инцидент. В профиле small (docker-compose.small.yml) part_log,
+  query_thread_log и query_views_log дополнительно отключены вслед за
+  остальными тяжёлыми логами. Применение новых определений может ротировать
+  существующие таблицы логов: после обновления проверьте
+  `SELECT name FROM system.tables WHERE database = 'system' AND name LIKE '%log%'` —
+  таблицы с числовым суффиксом (вида `error_log_0`) не пишутся и сами не
+  чистятся; `DROP TABLE` возвращает место немедленно.
+
 ## [1.9.1] - 2026-11-27
 
 ### Безопасность

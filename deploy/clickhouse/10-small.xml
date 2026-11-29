@@ -14,13 +14,19 @@
     <!-- 1. Тяжёлые системные логи. На двух ядрах они давали 99.8% всех
          вставок и мерж-амплификацию ~680x: 11 млн смерженных строк на
          16 тыс. вставленных. Диагностику теряем сознательно — на такой
-         машине она стоит дороже, чем даёт. -->
+         машине она стоит дороже, чем даёт. Ситуативные логи (backup_log,
+         blob_storage_log, opentelemetry_span_log, asynchronous_insert_log,
+         query_metric_log) не отключаем: на стеснённом железе они не
+         наполняются, а TTL из 00-common.xml их и так ограничивает. -->
     <asynchronous_metric_log remove="1"/>
     <trace_log remove="1"/>
     <text_log remove="1"/>
     <latency_log remove="1"/>
     <processors_profile_log remove="1"/>
     <error_log remove="1"/>
+    <part_log remove="1"/>
+    <query_thread_log remove="1"/>
+    <query_views_log remove="1"/>
 
     <!-- 2. metric_log оставлен, но собирается раз в 30с вместо секунды:
          иначе он один плодит два десятка мелких партов. -->
