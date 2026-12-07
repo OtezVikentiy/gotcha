@@ -274,16 +274,57 @@ policy_failure_reports_steps_and_hint() {
         || { printf 'missing the --uninstall hint in output:\n%s\n' "$output" >&2; return 1; }
 }
 
+# usrmerge: dpkg знает файл как /bin/ss, а command -v выдаёт /usr/bin/ss —
+# поэтому пробуем исходный путь и оба соседних написания.
+dpkg_owner() {
+    local p="$1" alt pkg=""
+    for alt in "$p" "${p#/usr}" "/usr$p"; do
+        pkg=$(dpkg -S "$alt" 2>/dev/null | head -1 | cut -d: -f1)
+        [ -n "$pkg" ] && break
+    done
+    printf '%s' "$pkg"
+}
+
 # Прячется сам файл, а не каталог в PATH: `command -v` находит команду по любому
 # каталогу PATH, и вычёркивание одного из них увело бы отказ на соседнюю команду.
+# Пакет-владелец до сокрытия замораживается: доставка prerequisites в инсталляторе
+# при наличии кандидата апгрейдит пакет и распаковывает спрятанный бинарь обратно.
 preflight_requires_command() {
-    local cmd="$1" path hidden output rc
+    local cmd="$1" path hidden output rc pkg="" held=""
     path=$(command -v "$cmd") || { printf '%s is not installed here, cannot check\n' "$cmd" >&2; return 1; }
+
+    case "$cmd" in
+        rpm | dnf) ;;  # по ним инсталлятор отказывает до pkg_install, доставка невозможна
+        *)
+            if [ "$HOST_FAMILY" = rhel ]; then
+                pkg=$(rpm -qf --qf '%{NAME}' "$path" 2>/dev/null) \
+                    || { printf 'cannot find the package owning %s\n' "$cmd" >&2; return 1; }
+                dnf -qy update "$pkg" >/dev/null 2>&1 \
+                    || { printf 'pre-update of %s failed, an upgrade candidate would undo the hiding\n' "$pkg" >&2; return 1; }
+            else
+                pkg=$(dpkg_owner "$path")
+                if [ -n "$pkg" ]; then
+                    apt-mark hold "$pkg" >/dev/null 2>&1 \
+                        || { printf 'apt-mark hold %s failed\n' "$pkg" >&2; return 1; }
+                    held="$pkg"
+                fi
+            fi
+            ;;
+    esac
+
     hidden="$path.hidden-by-e2e"
-    mv "$path" "$hidden" || { printf 'failed to hide %s\n' "$path" >&2; return 1; }
+    mv "$path" "$hidden" || {
+        printf 'failed to hide %s\n' "$path" >&2
+        if [ -n "$held" ]; then apt-mark unhold "$held" >/dev/null 2>&1; fi
+        return 1
+    }
 
     output=$(bash "$INSTALLER" --version "$tarball_version" --from-tarball "$WORK_TARBALL" --base-url "$E2E_BASE_URL" --yes 2>&1)
     rc=$?
+    if [ -n "$held" ]; then
+        apt-mark unhold "$held" >/dev/null 2>&1 \
+            || printf 'warning: %s is left on hold\n' "$held" >&2
+    fi
     mv "$hidden" "$path" || { printf 'FAILED TO RESTORE %s — the host is now missing %s\n' "$hidden" "$cmd" >&2; return 1; }
 
     [ "$rc" -eq 3 ] || { printf 'expected exit 3 without %s, got %d:\n%s\n' "$cmd" "$rc" "$output" >&2; return 1; }
