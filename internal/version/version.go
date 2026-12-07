@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-const base = "1.9.3"
+const base = "1.9.4"
 
 var (
 	version = "" // git describe --tags --always --dirty (через ldflags)

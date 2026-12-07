@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.4] - 2026-12-07
+
 ### Documentation
 - Documented cleanup of ClickHouse system log tables rotated after the
   1.9.2 TTL change: tables with a numeric suffix (like `trace_log_1`)
