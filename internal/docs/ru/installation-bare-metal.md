@@ -796,6 +796,61 @@ journalctl -u clickhouse-server --no-pager -n 50
 
 Если инсталлятор упал — он печатает список уже сделанных шагов и код завершения. Повторный запуск с теми же флагами идемпотентен: уже сделанное не переделывается, отказавший шаг подхватится с того же места.
 
+## Справка: системные логи ClickHouse на тяжёлом инстансе
+
+По умолчанию `trace_log` и большинство других системных логов
+ClickHouse живут 3 дня (`config.d/00-common.xml`); `query_log`,
+`metric_log` и `error_log` — 7 дней, `blob_storage_log` — 30 дней.
+На инстансе с большим объёмом данных
+`trace_log` и `text_log` могут создавать ощутимую нагрузку при мержах.
+Override — файл `90-operator.xml` в `/etc/clickhouse-server/config.d/`,
+созданный оператором (инсталлятор его не трогает).
+
+```bash
+sudo tee /etc/clickhouse-server/config.d/90-operator.xml >/dev/null <<'XMLEOF'
+<clickhouse>
+    <trace_log>
+        <ttl replace="replace">event_date + INTERVAL 1 DAY DELETE</ttl>
+    </trace_log>
+</clickhouse>
+XMLEOF
+sudo systemctl restart clickhouse-server
+```
+
+Чтобы отключить `trace_log` целиком:
+
+```bash
+sudo tee /etc/clickhouse-server/config.d/90-operator.xml >/dev/null <<'XMLEOF'
+<clickhouse>
+    <trace_log remove="1"/>
+</clickhouse>
+XMLEOF
+sudo systemctl restart clickhouse-server
+```
+
+Проверка (пароль пользователя `gotcha` — в `GOTCHA_CH_DSN` в
+`/etc/gotcha/gotcha.env`; альтернатива — `sudo clickhouse-client` под
+локальным `default`):
+
+```bash
+clickhouse-client --user gotcha --password "$CH_PASSWORD" \
+  -q "SELECT create_table_query FROM system.tables \
+      WHERE database='system' AND name='trace_log'"
+```
+
+Поведение при переустановке и `--uninstall --purge`: инсталлятор
+копирует поштучно только `00-common.xml` и `10-small.xml` и при purge
+удаляет только их. Файл `90-operator.xml`, созданный оператором,
+переживает и purge, и переустановку.
+
+Для внешнего ClickHouse (установка с `--skip-databases`) — тот же
+механизм: файл `config.d/90-operator.xml` применительно к вашей
+установке, перезапуск штатным способом вашего ClickHouse.
+
+Для docker-развёртывания — см. [конфигурацию](/docs/configuration).
+Очистка отротированных `*_log_N` — в [заметках об
+обновлении](/docs/upgrade).
+
 ## Снятие установки
 
 ```bash

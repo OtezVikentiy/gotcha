@@ -805,6 +805,61 @@ The install's own progress (survives even a process abort) is in `/var/log/gotch
 
 If the installer fails, it prints the list of steps already completed and the exit code. Re-running it with the same flags is idempotent: what's already done isn't redone, and a failed step picks up right where it left off.
 
+## Reference: ClickHouse system logs on a heavy instance
+
+By default, `trace_log` and most other ClickHouse system logs are kept
+for 3 days (`config.d/00-common.xml`); `query_log`, `metric_log` and
+`error_log` are kept for 7 days, `blob_storage_log` for 30 days.
+On an instance with a large amount of
+data, `trace_log` and `text_log` can add noticeable merge load.
+Override: an operator-created `90-operator.xml` in
+`/etc/clickhouse-server/config.d/` (the installer does not touch it).
+
+```bash
+sudo tee /etc/clickhouse-server/config.d/90-operator.xml >/dev/null <<'XMLEOF'
+<clickhouse>
+    <trace_log>
+        <ttl replace="replace">event_date + INTERVAL 1 DAY DELETE</ttl>
+    </trace_log>
+</clickhouse>
+XMLEOF
+sudo systemctl restart clickhouse-server
+```
+
+To disable `trace_log` entirely:
+
+```bash
+sudo tee /etc/clickhouse-server/config.d/90-operator.xml >/dev/null <<'XMLEOF'
+<clickhouse>
+    <trace_log remove="1"/>
+</clickhouse>
+XMLEOF
+sudo systemctl restart clickhouse-server
+```
+
+Verify (the `gotcha` user password lives in `GOTCHA_CH_DSN` inside
+`/etc/gotcha/gotcha.env`; alternatively, `sudo clickhouse-client` as
+the local `default` user):
+
+```bash
+clickhouse-client --user gotcha --password "$CH_PASSWORD" \
+  -q "SELECT create_table_query FROM system.tables \
+      WHERE database='system' AND name='trace_log'"
+```
+
+What happens on reinstall and `--uninstall --purge`: the installer
+copies only `00-common.xml` and `10-small.xml` one by one and only
+removes those on purge. A `90-operator.xml` created by the operator
+survives both purge and reinstall.
+
+For an external ClickHouse (install with `--skip-databases`) — same
+mechanism: a `config.d/90-operator.xml` applied to your setup, restart
+the way your ClickHouse expects.
+
+For a Docker deployment — see [configuration](/docs/configuration).
+Cleaning up rotated `*_log_N` tables — in the [upgrade
+notes](/docs/upgrade).
+
 ## Removing the install
 
 ```bash

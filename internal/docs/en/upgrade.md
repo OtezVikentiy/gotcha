@@ -362,6 +362,60 @@ Update any integration that inspects the ingest response code: code that
 only expects `200`/`429`/`401`/`403`/`413` should also retry `503` after the
 `Retry-After` delay.
 
+## What changes when upgrading from versions before 1.9.2: ClickHouse rotates system log tables — drop the rotated ones
+
+Before 1.9.2, ClickHouse system logs (`trace_log`, `text_log`,
+`error_log`, and others) had no TTL and grew without a limit. In 1.9.2,
+every enabled system log got a TTL (3 days for most, 7 days for
+`query_log`, `metric_log` and `error_log`, 30 days for `blob_storage_log`). ClickHouse
+applies the changed table definition by rotating: the old table becomes
+`*_log_N` (for example, `trace_log_0`), and a new one is created with the
+TTL. The rotated table is no longer written to and does not clean itself
+up — it must be dropped manually.
+
+Inventory — run the query the 1.9.2 release notes (CHANGELOG)
+promised. The `GOTCHA_COMPOSE_CH_PASSWORD` value comes from `.env` in
+the deployment directory — substitute it directly or source it into
+your shell (`set -a; . ./.env; set +a`):
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  -q "SELECT name FROM system.tables WHERE database = 'system' AND name LIKE '%log%' ORDER BY name"
+```
+
+Drop only the tables with a numeric suffix (`trace_log_0`, `text_log_1`,
+…); do not touch the base ones (`trace_log`, `text_log`, …) — those are
+still in use.
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  -q "DROP TABLE system.<name>"
+```
+
+Disk space is returned immediately. For bare metal, replace
+`docker compose exec` with a direct login: `clickhouse-client --user gotcha --password "$CH_PASSWORD"` (the password is the one in
+`GOTCHA_CH_DSN` inside `/etc/gotcha/gotcha.env`) or `sudo clickhouse-client` as the local
+`default` user.
+
+**Lifting `max_table_size_to_drop`.** For tables larger than 50 GB,
+`DROP` fails with `TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT` —
+ClickHouse's built-in guard against dropping large tables by accident.
+Real-world case: 82.71 GB. Lift the limit for the single query by
+passing it on the command line:
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  --max_table_size_to_drop=0 \
+  -q "DROP TABLE system.<name>"
+```
+
+The limit only applies to this connection and this one query —
+subsequent `DROP` commands without the flag are subject to the 50 GB
+ceiling again.
+
 ## Standard upgrade (single server, `--mode=all`)
 
 If you're using the stock `docker-compose.yml` as-is (a single app replica running `--mode=all`) — the common case for a self-hosted setup:

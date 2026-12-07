@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- Documented cleanup of ClickHouse system log tables rotated after the
+  1.9.2 TTL change: tables with a numeric suffix (like `trace_log_1`)
+  are no longer written and must be dropped manually, including how to
+  lift the `max_table_size_to_drop` limit for tables larger than 50 GB
+  — see the upgrade notes.
+- Documented an operator override that shortens or disables the TTL of
+  ClickHouse system logs (`trace_log`) on heavy instances — for the
+  Docker Compose deployment (`docker-compose.override.yml`) and for
+  bare metal (a file in `/etc/clickhouse-server/config.d`).
+
 ## [1.9.3] - 2026-11-29
 
 ## [1.9.2] - 2026-11-29

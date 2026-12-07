@@ -360,6 +360,57 @@ event-id нет, и повтор задвоит уже принятую част
 ответа: код, ожидающий только `200`/`429`/`401`/`403`/`413`, должен также
 повторять `503` после паузы `Retry-After`.
 
+## Что меняется при обновлении с версий до 1.9.2: системные таблицы логов ClickHouse ротируются — отротированные нужно удалить
+
+До 1.9.2 системные логи ClickHouse (`trace_log`, `text_log`, `error_log` и
+другие) не имели TTL и росли без ограничения. В 1.9.2 каждому включённому
+системному логу добавлен TTL (3 дня для большинства, 7 дней для `query_log`,
+`metric_log` и `error_log`, 30 дней для `blob_storage_log`). ClickHouse применяет
+изменившееся определение таблицы: старая таблица уходит в `*_log_N`
+(например, `trace_log_0`), а новая создаётся уже с TTL. Отротированная
+таблица больше не пишется и сама не чистится — её нужно удалить вручную.
+
+Инвентаризация — выполните запрос, который обещает заметка релиза
+1.9.2 (CHANGELOG). Значение `GOTCHA_COMPOSE_CH_PASSWORD` берётся из
+`.env` в каталоге развёртывания — подставьте его напрямую или
+загрузите в шелл (`set -a; . ./.env; set +a`):
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  -q "SELECT name FROM system.tables WHERE database = 'system' AND name LIKE '%log%' ORDER BY name"
+```
+
+Удалите только таблицы с числовым суффиксом (`trace_log_0`,
+`text_log_1`, …); базовые (`trace_log`, `text_log`, …) трогать нельзя —
+они работают.
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  -q "DROP TABLE system.<имя>"
+```
+
+Место возвращается немедленно. Для bare-metal вместо `docker compose exec`
+— прямой вход: `clickhouse-client --user gotcha --password "$CH_PASSWORD"`
+(пароль — в `GOTCHA_CH_DSN` в `/etc/gotcha/gotcha.env`) или
+`sudo clickhouse-client` под локальным `default`.
+
+**Обход `max_table_size_to_drop`.** На таблицах больше 50 ГБ `DROP` падает
+с `TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT` — штатный лимит ClickHouse
+защищает от случайного удаления крупных таблиц. Реальный кейс: 82.71 ГБ.
+Обход — выставить лимит `0` в самом запросе:
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  --max_table_size_to_drop=0 \
+  -q "DROP TABLE system.<имя>"
+```
+
+Лимит действует только в этом подключении и только для этого запроса —
+последующий `DROP` без флага снова упрётся в 50 ГБ.
+
 ## Обычное обновление (один сервер, режим `--mode=all`)
 
 Если вы используете штатный `docker-compose.yml` как есть (одна реплика приложения, `--mode=all`) — это самый частый случай для self-hosted установки:

@@ -259,6 +259,77 @@ docker compose down && docker compose up -d
 
 Изменение retention применяется на следующем старте приложения (значение используется, чтобы выставить TTL на таблицах ClickHouse) — задним числом уже удалённые данные не восстановятся. TTL — свойство самих таблиц ClickHouse, а не отдельной реплики: держите каждую переменную `*_RETENTION_DAYS` одинаковой на всех репликах, работающих с одной парой PostgreSQL/ClickHouse — расхождение заставляет их перебивать TTL друг у друга на каждом старте с `GOTCHA_AUTO_MIGRATE_ENABLED=true`. Действующие значения (последними записанные той репликой, которая их применила — при выключенной автомиграции они могут отличаться от `.env` этой конкретной реплики) видны как `gotcha_retention_days{dataset="…"}` — см. [Мониторинг gotcha изнутри](/docs/self-monitoring).
 
+## Системные логи ClickHouse: срок хранения и как его изменить
+
+По умолчанию `trace_log` и большинство других включённых системных
+логов ClickHouse живут 3 дня (`deploy/clickhouse/00-common.xml`);
+`query_log`, `metric_log` и `error_log` — 7 дней, `blob_storage_log` —
+30 дней. Дефолт осознанный: на сервере с
+запасом ресурсов `trace_log` и `text_log` — ценная диагностика. Профиль
+small (`docker-compose.small.yml`) `trace_log` уже отключает — рецепт
+ниже адресован полному профилю.
+
+Override — свой xml-файл и `docker-compose.override.yml` в корне
+репозитория. Compose подхватывает `docker-compose.override.yml`
+автоматически (Makefile и доки используют голый `docker compose` без
+`-f`; тот же механизм, что в [оповещениях](/docs/alerts) для пиннинга
+имени на IP). Переживает `git pull` и обновление файлов релиза. Для
+small-профиля (явные `-f`, см. [установку](/docs/installation)) override
+НЕ подхватывается — и не нужен. Если `docker-compose.override.yml` уже
+существует (например, для пиннинга подсети, как в оповещениях),
+допишите ключ `volumes` в `services.clickhouse` — Compose сливает их
+аддитивно. Итоговый override целиком:
+
+```yaml
+services:
+  clickhouse:
+    volumes:
+      - ./90-operator.xml:/etc/clickhouse-server/config.d/90-operator.xml:ro
+```
+
+Файл `90-operator.xml` в корне репозитория. Префикс `90-` выше штатных
+`00-common` и `10-small` (config.d читается по алфавиту, позднее
+перекрывает раннее).
+
+Укоротить TTL `trace_log` до 1 дня:
+
+```xml
+<clickhouse>
+    <trace_log>
+        <ttl replace="replace">event_date + INTERVAL 1 DAY DELETE</ttl>
+    </trace_log>
+</clickhouse>
+```
+
+Отключить `trace_log` целиком (паттерн `remove="1"` уже обкатан в
+`10-small.xml`):
+
+```xml
+<clickhouse>
+    <trace_log remove="1"/>
+</clickhouse>
+```
+
+Применение: `docker compose up -d` (пересоздаст контейнер clickhouse).
+Проверка (значение `GOTCHA_COMPOSE_CH_PASSWORD` — из `.env` в каталоге
+развёртывания; подставьте напрямую или загрузите в шелл
+`set -a; . ./.env; set +a`):
+
+```bash
+docker compose exec -T clickhouse clickhouse-client \
+  --user gotcha --password "$GOTCHA_COMPOSE_CH_PASSWORD" \
+  -q "SELECT create_table_query FROM system.tables \
+      WHERE database='system' AND name='trace_log'"
+```
+
+В выводе виден новый TTL (`toIntervalDay(1)` при укорочении). При
+отключении таблица не создаётся.
+
+Оговорки: смена определения может снова отротировать существующий
+`trace_log` в `trace_log_N` — см. [заметки об обновлении](/docs/upgrade)
+про очистку `*_log_N`. При отключении `trace_log` старая таблица
+остаётся на диске — удалите руками (`DROP TABLE system.trace_log`).
+
 ## Quotas & edition (квоты и редакция)
 
 | Переменная | По умолчанию | Описание |
