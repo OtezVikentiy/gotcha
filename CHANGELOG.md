@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Profile regression detection moved to per-transaction granularity: function
+  self shares and their baseline are now computed within a single
+  (service, profile type, transaction) bucket instead of aggregating all of a
+  service's transactions together, so a shift in the traffic mix between
+  transactions no longer produces false incidents. Detection thresholds are
+  unchanged, but the minimum sample gate (100 in the 60-minute window by
+  default) now applies per transaction, so low-traffic transactions stay
+  silent instead of being judged on thin data; profiles sent without a
+  transaction form their own bucket and are detected as before. The incidents
+  table gained a transaction column and notifications a transaction line and
+  payload field ("—" when empty). Upgrade note: the schema migration closes
+  all open incidents of the previous aggregate scheme; genuine regressions
+  reopen automatically on the next evaluator pass (5 minutes by default) with
+  acknowledgement and severity assigned anew — reopened incidents need to be
+  acknowledged again.
+
 ## [1.9.4] - 2026-12-07
 
 ### Documentation

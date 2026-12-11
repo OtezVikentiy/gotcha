@@ -208,7 +208,7 @@ Other event kinds send the same routing minimum (`kind`, `project_id`, `url`, `s
 - Metric threshold alert (`kind` = `metric_alert_open` / `metric_alert_resolved`) — `metric`, `aggregation`, `comparator`, `threshold`, `current_value`, `peak_value`.
 - Latency regression (`kind` = `regression_open` / `regression_close`) — `target_name`, `metric`, `baseline_value`, `current_value`, `pct_increase`.
 - SLO error-budget burn (`kind` = `slo_burn_open` / `slo_burn_close`) — `target_name`, `sli_kind`, `opened`, `attainment`, `budget_remaining`, `burn_rate`.
-- Profile regression (`kind` = `profile_regression_open` / `profile_regression_resolved`) — `service`, `profile_type`, `function`, `baseline_share`, `current_share`, `pct_increase`.
+- Profile regression (`kind` = `profile_regression_open` / `profile_regression_resolved`) — `service`, `profile_type`, `transaction`, `function`, `baseline_share`, `current_share`, `pct_increase`.
 - Uptime monitor (`kind` = `down` / `up` / `ssl_expiring` / `reminder`) — `monitor_id`, `monitor_name`, `regions`, `cause`, `duration_seconds`, `days_left`; only the fields that apply to that particular kind are populated.
 - Host incident (`kind` = `host_alert_open` / `host_alert_resolved`) — `host_id`, `host_name`, `host_kind`, `current_value`, `peak_value`, and `threshold`/`detail` when present.
 - Host retired from monitoring (`kind` = `host_retired`) — `host_id`, `host_name`, `host_kinds` (the kinds of incidents open on the host at the time it was retired).

@@ -68,10 +68,10 @@ If a profile was captured with a `trace_id` tied to a specific trace (either a p
 
 A profile regression is a significant increase in a specific function's **self share** (the share of samples where that exact function sits at the top of the stack — its own time, not counting what it calls) relative to a baseline. It uses the same "threshold + hysteresis" principle as [performance regressions](/docs/performance), but is computed separately, from profile data:
 
-- A background evaluator checks the top functions by self share (20 per service/type by default) over a recent window (60 minutes by default) for every (service, profile type) that has profiles in that window.
-- The **baseline** is the median of the function's daily self shares over the last 7 days (by default).
+- A background evaluator checks the top functions by self share (20 per service/type/transaction by default) over a recent window (60 minutes by default) for every (service, profile type, transaction) that has profiles in that window. Function shares and the baseline are computed within a single transaction, so a shift in the traffic mix between transactions doesn't read as a regression. Profiles sent without a transaction form their own empty-transaction bucket and are detected the same way.
+- The **baseline** is the median of the function's daily self shares over the last 7 days (by default) within the same transaction.
 - **Opening**: the recent-window share grew by more than 50% over the baseline (`recent > base × 1.5`) **and** stayed above a 5% noise floor — functions under a 5% share aren't considered at all, it's too noisy.
 - **Closing** (hysteresis): the share dropped back to baseline + 20% or below (`recent ≤ base × 1.2`) — a looser threshold than opening, so the regression doesn't flicker at the boundary.
-- A decision is only made with enough samples in the window (100 by default); otherwise the evaluator does nothing that tick.
+- A decision is only made with enough samples in the window (100 by default); otherwise the evaluator does nothing that tick. The threshold applies per transaction: low-traffic transactions don't gather enough samples and stay silent — better quiet than a false incident.
 
-The list of open/resolved regressions is in the **"Profile regressions"** section (`/projects/<id>/profile-regressions`), with "Open / Resolved / All" tabs. Table columns: function, service · type, percentage increase, "baseline → peak" share range, status, when it started, duration.
+The list of open/resolved regressions is in the **"Profile regressions"** section (`/projects/<id>/profile-regressions`), with "Open / Resolved / All" tabs. Table columns: function, service · type, transaction ("—" when the profile was captured without one), percentage increase, "baseline → peak" share range, status, when it started, duration.
