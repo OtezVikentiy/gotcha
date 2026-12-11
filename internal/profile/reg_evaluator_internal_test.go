@@ -218,8 +218,7 @@ func TestTickClosesRegressionsOfSilentService(t *testing.T) {
 }
 
 // Вариант TestTickClosesRegressionsOfSilentService на уровне транзакции: сервис
-// продолжает слать профили, но одна транзакция замолчала — её открытая регрессия
-// закрывается через добор OpenServices.
+// продолжает слать профили, регрессию замолчавшей транзакции закрывает добор OpenServices.
 func TestTickClosesRegressionOfDisappearedTransaction(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires containers")

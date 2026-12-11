@@ -327,10 +327,22 @@ way as the host evaluator.
 
 **`gotcha_profile_evaluator_last_tick_timestamp_seconds`** /
 **`gotcha_profile_evaluator_tick_duration_seconds`** — when the profile
-regression evaluator last completed a pass over every service, and how long
-it took. A gap noticeably larger than `GOTCHA_PROFILE_EVAL_INTERVAL_SECONDS` (default
-300s) means profile regression alerts are not being evaluated; a duration
-approaching the interval means ClickHouse is falling behind.
+regression evaluator last completed a pass over every bucket (service ·
+profile type · transaction), and how long it took. A gap noticeably larger
+than `GOTCHA_PROFILE_EVAL_INTERVAL_SECONDS` (default 300s) means profile
+regression alerts are not being evaluated; a duration approaching the
+interval means the pass is running into the tick budget (80% of the interval,
+at least 10s), and a budget-hit tick leaves the timestamp stale. The budget
+hit is not necessarily "ClickHouse is falling behind": `transaction` is not
+part of the `profile_samples` sort key and has no skip index, so every
+transaction bucket re-reads the same service window — the recent 60 minutes
+and the 7-day baseline — and the tick duration grows with transaction
+cardinality. A budget hit shows in the log as the WARN `profile evaluator:
+tick did not finish within its budget`; the lever is raising
+`GOTCHA_PROFILE_EVAL_INTERVAL_SECONDS`. Unlike the metric evaluator
+(`gotcha_metric_evaluator_skipped_rules`), the profile evaluator has no
+skipped-bucket counter — budget pressure is observable only through the
+duration and that WARN.
 
 **`gotcha_escalation_scheduler_last_tick_timestamp_seconds`** /
 **`gotcha_escalation_scheduler_tick_duration_seconds`** — when the

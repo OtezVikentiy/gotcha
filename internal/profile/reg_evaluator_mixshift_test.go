@@ -61,9 +61,8 @@ func countTxRows(t *testing.T, ch driver.Conn, projectID int64, tx, leaf string,
 	return n
 }
 
-// Сдвиг вечернего трафика в сторону CLI-воркера: веса транзакций меняются,
-// доли функций внутри каждой транзакции — нет. Агрегатная доля bootstrap
-// растёт с 1.6% до 5.32% (3.3x) только за счёт смешения транзакций.
+// Веса транзакций меняются, доли функций внутри каждой — нет: агрегатная доля
+// bootstrap растёт с 1.6% до 5.32% (3.3x) только за счёт смешения транзакций.
 func TestRegressionEvaluatorMixShiftDoesNotOpenIncident(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires containers")
@@ -150,9 +149,8 @@ func TestRegressionEvaluatorMixShiftDoesNotOpenIncident(t *testing.T) {
 	}
 }
 
-// Обратная проверка к mix-shift: настоящий рост доли функции внутри своей
-// транзакции по-прежнему открывает инцидент, обновляется Bump'ом и закрывается
-// Resolve'ом после восстановления.
+// Обратная проверка к mix-shift: настоящий рост доли внутри транзакции по-прежнему
+// открывает инцидент, обновляется Bump'ом и закрывается Resolve'ом после восстановления.
 func TestRegressionEvaluatorRealRegressionWithinTransactionOpens(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires containers")

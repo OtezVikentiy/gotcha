@@ -123,7 +123,7 @@ func (e *RegressionEvaluator) Tick(ctx context.Context) {
 	e.lastTickSeconds.Store(math.Float64bits(time.Since(started).Seconds()))
 	if ctx.Err() != nil {
 		slog.Warn("profile evaluator: tick did not finish within its budget",
-			"budget", e.tickBudget(), "services", len(merged))
+			"budget", e.tickBudget(), "buckets", len(merged))
 		return
 	}
 	e.lastTickUnix.Store(time.Now().Unix())
@@ -141,7 +141,7 @@ func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService
 	opens, err := e.Regressions.OpenForService(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction)
 	if err != nil {
 		slog.Error("profile evaluator: open-for-service failed",
-			"project_id", ps.ProjectID, "service", ps.Service, "error", err)
+			"project_id", ps.ProjectID, "service", ps.Service, "transaction", ps.Transaction, "error", err)
 		return
 	}
 
@@ -162,7 +162,7 @@ func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService
 		orphanShares, err := e.Query.FunctionSharesFor(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction, orphanNames, recentFrom, now)
 		if err != nil {
 			slog.Error("profile evaluator: orphan function shares failed",
-				"project_id", ps.ProjectID, "service", ps.Service, "error", err)
+				"project_id", ps.ProjectID, "service", ps.Service, "transaction", ps.Transaction, "error", err)
 		} else {
 			for fn, sh := range orphanShares {
 				byName[fn] = sh
@@ -188,7 +188,7 @@ func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService
 		baselines, err := e.Query.BaselineFunctionShares(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction, names, cfg.BaselineDays, cutoff)
 		if err != nil {
 			slog.Error("profile evaluator: baseline shares failed",
-				"project_id", ps.ProjectID, "service", ps.Service, "error", err)
+				"project_id", ps.ProjectID, "service", ps.Service, "transaction", ps.Transaction, "error", err)
 			return
 		}
 

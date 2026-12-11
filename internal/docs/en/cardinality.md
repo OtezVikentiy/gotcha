@@ -59,6 +59,8 @@ If the integration itself hands you a raw path, that usually means the route is 
 
 No data is lost: total throughput, durations and error counts for the project stay correct — grouped values are still counted, just under a shared name. The per-name breakdown returns as soon as the names become templates: the set of distinct values starts fresh every window.
 
+One feature this touches separately is [profile regressions](/docs/profiling): their detection runs per (service, profile type, transaction) bucket, and inside `<cardinality-limit>` the per-transaction guarantee doesn't hold — the blend of collapsed transactions can produce a false incident there.
+
 ## If you genuinely have that many values
 
 It happens: a large monolith with thousands of real routes. Raise the limit with an environment variable:

@@ -19,12 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default) now applies per transaction, so low-traffic transactions stay
   silent instead of being judged on thin data; profiles sent without a
   transaction form their own bucket and are detected as before. The incidents
-  table gained a transaction column and notifications a transaction line and
-  payload field ("—" when empty). Upgrade note: the schema migration closes
-  all open incidents of the previous aggregate scheme; genuine regressions
+  table gained a transaction column and notifications a transaction line
+  ("—" when empty) and a payload field. Upgrade note: the schema migration
+  closes all open incidents of the previous aggregate scheme, and it does so
+  silently — no resolve notifications are sent, because the migration updates
+  rows in SQL directly, bypassing the notification path. Genuine regressions
   reopen automatically on the next evaluator pass (5 minutes by default) with
   acknowledgement and severity assigned anew — reopened incidents need to be
-  acknowledged again.
+  acknowledged again. The migration is backward-incompatible: a
+  previous-version binary cannot open incidents on the new schema (its
+  four-column ON CONFLICT no longer matches the five-column unique index), so
+  rolling the binary back is only possible together with the down migration
+  (which deduplicates open incidents back to one per function). Take a
+  database backup before upgrading.
 
 ## [1.9.4] - 2026-12-07
 
