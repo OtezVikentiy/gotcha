@@ -53,6 +53,13 @@ func profileRegServiceType(r profile.Regression) string {
 	return r.Service + " · " + r.ProfileType
 }
 
+func profileRegTransaction(r profile.Regression) string {
+	if r.Transaction == "" {
+		return "—"
+	}
+	return r.Transaction
+}
+
 templ profileRegStatusTab(projectID int64, value, label, active string) {
 	<a class={ perfStatusFilterClass(value == active) } href={ templ.URL(profileRegStatusURL(projectID, value)) } if value == active { aria-current="page" }>{ label }</a>
 }
@@ -79,6 +86,7 @@ templ ProfileRegressionsList(projectID int64, regressions []profile.Regression, 
 							<tr>
 								<th scope="col">{ i18n.T(ctx, "profiles.regressions.table.function") }</th>
 								<th scope="col">{ i18n.T(ctx, "profiles.regressions.table.service_type") }</th>
+								<th scope="col">{ i18n.T(ctx, "profiles.regressions.table.transaction") }</th>
 								<th scope="col" class="num">{ i18n.T(ctx, "perf.regressions.table.increase") }</th>
 								<th scope="col" class="num">{ i18n.T(ctx, "perf.regressions.table.range") }</th>
 								<th scope="col">{ i18n.T(ctx, "issues.table.status") }</th>
@@ -93,6 +101,7 @@ templ ProfileRegressionsList(projectID int64, regressions []profile.Regression, 
 								<tr>
 									<td>{ reg.Function }</td>
 									<td>{ profileRegServiceType(reg) }</td>
+									<td>{ profileRegTransaction(reg) }</td>
 									<td class="num">{ profileRegIncreasePct(reg) }</td>
 									<td class="num">{ profileRegRange(reg) }</td>
 									<td><span class={ regressionStatusBadgeClass(reg.Status) }>{ regressionStatusLabel(ctx, reg.Status) }</span></td>

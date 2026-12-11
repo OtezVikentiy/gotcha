@@ -54,7 +54,7 @@ func TestWebProfileRegressions(t *testing.T) {
 	o, _ := s.org.CreateOrg(ctx, "preg-co", "PReg Co", ownerID)
 	proj, _ := s.org.CreateProject(ctx, o.ID, "preg-proj", "PReg Proj", "go")
 
-	if _, _, err := s.reg.Open(ctx, proj.ID, "api", "cpu", "", "compress", 0.1, 0.3, false); err != nil {
+	if _, _, err := s.reg.Open(ctx, proj.ID, "api", "cpu", "app:queue:run-item", "compress", 0.1, 0.3, false); err != nil {
 		t.Fatalf("open compress: %v", err)
 	}
 	dec, _, err := s.reg.Open(ctx, proj.ID, "api", "cpu", "", "decode", 0.1, 0.25, false)
@@ -76,12 +76,21 @@ func TestWebProfileRegressions(t *testing.T) {
 	if strings.Contains(string(body), "decode") {
 		t.Fatalf("resolved decode leaked into open filter")
 	}
+	if !strings.Contains(string(body), "<td>app:queue:run-item</td>") {
+		t.Fatalf("incident row missing transaction cell: %s", body)
+	}
+	if !strings.Contains(string(body), `<th scope="col">Транзакция</th>`) {
+		t.Fatalf("table missing transaction column header: %s", body)
+	}
 
 	resp = getWithCookie(t, s.srv, base+"?status=resolved", ownerCookie)
 	body, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if !strings.Contains(string(body), "decode") || strings.Contains(string(body), "compress") {
 		t.Fatalf("resolved filter wrong: %s", body)
+	}
+	if !strings.Contains(string(body), "<td>—</td>") {
+		t.Fatalf("empty transaction not rendered as em dash: %s", body)
 	}
 
 	resp = getWithCookie(t, s.srv, base+"?status=all", ownerCookie)

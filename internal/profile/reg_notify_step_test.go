@@ -32,7 +32,7 @@ func TestRegressionNotifierStepDispatchesOnlyToChannelSet(t *testing.T) {
 	}
 
 	regressions := profile.NewRegressionService(pool)
-	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "", "step", 0.1, 0.3, false)
+	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "app:queue:run-item", "step", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open regression: %v", err)
 	}
@@ -63,6 +63,9 @@ func TestRegressionNotifierStepDispatchesOnlyToChannelSet(t *testing.T) {
 	}
 	if jobs[0].Payload["kind"] != "profile_regression_open" {
 		t.Errorf("kind = %v, want profile_regression_open (эскалация повторяет open)", jobs[0].Payload["kind"])
+	}
+	if jobs[0].Payload["transaction"] != "app:queue:run-item" {
+		t.Errorf("transaction = %v, want app:queue:run-item (NotifyStep собирает событие из перезагруженной регрессии)", jobs[0].Payload["transaction"])
 	}
 }
 

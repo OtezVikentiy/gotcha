@@ -17,6 +17,7 @@ type ProfileRegressionEvent struct {
 	ProjectID     int64
 	Service       string
 	ProfileType   string
+	Transaction   string
 	Function      string
 	BaselineShare float64
 	CurrentShare  float64
@@ -88,6 +89,7 @@ func profileRegressionEvent(r Regression, opened bool) ProfileRegressionEvent {
 		ProjectID:     r.ProjectID,
 		Service:       r.Service,
 		ProfileType:   r.ProfileType,
+		Transaction:   r.Transaction,
 		Function:      r.Function,
 		BaselineShare: r.BaselineShare,
 		CurrentShare:  r.CurrentShare,
@@ -132,6 +134,7 @@ func (n *RegressionNotifier) dispatch(ctx context.Context, ev ProfileRegressionE
 			Extra: map[string]any{
 				"service":        ev.Service,
 				"profile_type":   ev.ProfileType,
+				"transaction":    ev.Transaction,
 				"function":       ev.Function,
 				"baseline_share": ev.BaselineShare,
 				"current_share":  ev.CurrentShare,
@@ -156,8 +159,16 @@ func regressionBody(ctx context.Context, ev ProfileRegressionEvent, url string) 
 	}
 	return i18n.Tf(ctx, key,
 		"function", ev.Function, "service", ev.Service, "type", ev.ProfileType,
+		"transaction", transactionOrDash(ev.Transaction),
 		"base", formatShare(ev.BaselineShare), "current", formatShare(ev.CurrentShare),
 		"percent", formatPct(ev.PctIncrease), "url", url)
+}
+
+func transactionOrDash(transaction string) string {
+	if transaction == "" {
+		return "—"
+	}
+	return transaction
 }
 
 // доля → проценты, без десятичных (0.5 → "50").
