@@ -11,10 +11,14 @@ import (
 	"gitflic.ru/otezvikentiy/gotcha/internal/testenv"
 )
 
-func seedFnRows(t *testing.T, ch driver.Conn, projectID int64, leaf string, n uint64, at time.Time) {
+func seedFnRows(t *testing.T, ch driver.Conn, projectID int64, leaf string, n uint64, at time.Time, txs ...string) {
 	t.Helper()
 	if n == 0 {
 		return
+	}
+	tx := ""
+	if len(txs) > 0 {
+		tx = txs[0]
 	}
 	ctx := context.Background()
 	batch, err := ch.PrepareBatch(ctx, `INSERT INTO profile_samples
@@ -23,7 +27,7 @@ func seedFnRows(t *testing.T, ch driver.Conn, projectID int64, leaf string, n ui
 		t.Fatalf("seed prepare batch: %v", err)
 	}
 	for i := uint64(0); i < n; i++ {
-		if err := batch.Append(uint64(projectID), "cpu", "api", "", "", "go", at, []string{"root", leaf}, uint64(1), ""); err != nil {
+		if err := batch.Append(uint64(projectID), "cpu", "api", "", tx, "go", at, []string{"root", leaf}, uint64(1), ""); err != nil {
 			t.Fatalf("seed append: %v", err)
 		}
 	}
@@ -32,10 +36,10 @@ func seedFnRows(t *testing.T, ch driver.Conn, projectID int64, leaf string, n ui
 	}
 }
 
-func seedShareDay(t *testing.T, ch driver.Conn, projectID int64, hot, other uint64, at time.Time) {
+func seedShareDay(t *testing.T, ch driver.Conn, projectID int64, hot, other uint64, at time.Time, txs ...string) {
 	t.Helper()
-	seedFnRows(t, ch, projectID, "hot", hot, at)
-	seedFnRows(t, ch, projectID, "other", other, at)
+	seedFnRows(t, ch, projectID, "hot", hot, at, txs...)
+	seedFnRows(t, ch, projectID, "other", other, at, txs...)
 }
 
 func seedInternalProject(t *testing.T, pool *pgxpool.Pool, slug string) int64 {
@@ -75,7 +79,7 @@ func TestEvalServiceBaselineCutoffFreezesOnOpenIncident(t *testing.T) {
 	seedShareDay(t, ch, pid, 300, 700, now.Add(-5*time.Minute))
 
 	regressions := NewRegressionService(pool)
-	rec, created, err := regressions.Open(ctx, pid, "api", "cpu", "hot", 0.06, 0.06, false)
+	rec, created, err := regressions.Open(ctx, pid, "api", "cpu", "", "hot", 0.06, 0.06, false)
 	if err != nil || !created {
 		t.Fatalf("seed open regression: created=%v err=%v", created, err)
 	}
@@ -90,7 +94,7 @@ func TestEvalServiceBaselineCutoffFreezesOnOpenIncident(t *testing.T) {
 	recentFrom := now.Add(-time.Duration(cfg.WindowMinutes) * time.Minute)
 	eval.evalService(ctx, ProjectService{ProjectID: pid, Service: "api", Type: "cpu"}, recentFrom, now)
 
-	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "hot")
+	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "", "hot")
 	if err != nil {
 		t.Fatalf("open for: %v", err)
 	}
@@ -121,7 +125,7 @@ func TestEvalServiceKeepsDisplacedFunctionOpenWhileStillRegressing(t *testing.T)
 	seedFnRows(t, ch, pid, "warm", 150, now.Add(-5*time.Minute))
 
 	regressions := NewRegressionService(pool)
-	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "warm", 0.06, 0.33, false); err != nil || !created {
+	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "", "warm", 0.06, 0.33, false); err != nil || !created {
 		t.Fatalf("seed open regression: created=%v err=%v", created, err)
 	}
 
@@ -131,7 +135,7 @@ func TestEvalServiceKeepsDisplacedFunctionOpenWhileStillRegressing(t *testing.T)
 	recentFrom := now.Add(-time.Duration(cfg.WindowMinutes) * time.Minute)
 	eval.evalService(ctx, ProjectService{ProjectID: pid, Service: "api", Type: "cpu"}, recentFrom, now)
 
-	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "warm")
+	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "", "warm")
 	if err != nil {
 		t.Fatalf("open for: %v", err)
 	}
@@ -161,7 +165,7 @@ func TestEvalServiceClosesDisplacedFunctionOnRealRecovery(t *testing.T) {
 	seedFnRows(t, ch, pid, "warm", 110, now.Add(-5*time.Minute))
 
 	regressions := NewRegressionService(pool)
-	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "warm", 0.06, 0.33, false); err != nil || !created {
+	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "", "warm", 0.06, 0.33, false); err != nil || !created {
 		t.Fatalf("seed open regression: created=%v err=%v", created, err)
 	}
 
@@ -171,7 +175,7 @@ func TestEvalServiceClosesDisplacedFunctionOnRealRecovery(t *testing.T) {
 	recentFrom := now.Add(-time.Duration(cfg.WindowMinutes) * time.Minute)
 	eval.evalService(ctx, ProjectService{ProjectID: pid, Service: "api", Type: "cpu"}, recentFrom, now)
 
-	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "warm")
+	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "", "warm")
 	if err != nil {
 		t.Fatalf("open for: %v", err)
 	}
@@ -181,7 +185,7 @@ func TestEvalServiceClosesDisplacedFunctionOnRealRecovery(t *testing.T) {
 }
 
 // Воспроизводит вторую половину K17: сервис, вовсе переставший слать профили, пропадает
-// из ActiveServices — его открытые регрессии не должны застревать открытыми бессрочно.
+// из ActiveBuckets — его открытые регрессии не должны застревать открытыми бессрочно.
 func TestTickClosesRegressionsOfSilentService(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires containers")
@@ -193,22 +197,66 @@ func TestTickClosesRegressionsOfSilentService(t *testing.T) {
 
 	now := time.Now().UTC()
 	// Данные лежат за пределами скользящего окна (default WindowMinutes=60) —
-	// сервис не появится в ActiveServices этого тика.
+	// сервис не появится в ActiveBuckets этого тика.
 	seedShareDay(t, ch, pid, 100, 900, now.Add(-2*time.Hour))
 
 	regressions := NewRegressionService(pool)
-	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "hot", 0.1, 0.1, false); err != nil || !created {
+	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "", "hot", 0.1, 0.1, false); err != nil || !created {
 		t.Fatalf("seed open regression: created=%v err=%v", created, err)
 	}
 
 	eval := &RegressionEvaluator{Query: NewQuery(ch), Regressions: regressions, Config: DefaultProfileRegressionConfig()}
 	eval.Tick(ctx)
 
-	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "hot")
+	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "", "hot")
 	if err != nil {
 		t.Fatalf("open for: %v", err)
 	}
 	if open {
 		t.Fatalf("регрессия сервиса, замолчавшего целиком, осталась открытой навсегда (K17)")
+	}
+}
+
+// Вариант TestTickClosesRegressionsOfSilentService на уровне транзакции: сервис
+// продолжает слать профили, но одна транзакция замолчала — её открытая регрессия
+// закрывается через добор OpenServices.
+func TestTickClosesRegressionOfDisappearedTransaction(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires containers")
+	}
+	pool := testenv.MigratedPG(t)
+	ch := testenv.MigratedCH(t)
+	ctx := context.Background()
+	pid := seedInternalProject(t, pool, "gone-transaction")
+
+	now := time.Now().UTC()
+	// Данные транзакции "gone" — за пределами recent-окна; "live" шлёт постоянно,
+	// поэтому бакет сервиса с транзакцией "live" остаётся в ActiveBuckets.
+	seedFnRows(t, ch, pid, "hot", 100, now.Add(-2*time.Hour), "gone")
+	seedFnRows(t, ch, pid, "other", 900, now.Add(-2*time.Hour), "gone")
+	seedFnRows(t, ch, pid, "hot", 100, now.Add(-10*time.Minute), "live")
+	seedFnRows(t, ch, pid, "other", 900, now.Add(-10*time.Minute), "live")
+
+	regressions := NewRegressionService(pool)
+	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "gone", "hot", 0.1, 0.1, false); err != nil || !created {
+		t.Fatalf("seed open regression: created=%v err=%v", created, err)
+	}
+
+	eval := &RegressionEvaluator{Query: NewQuery(ch), Regressions: regressions, Config: DefaultProfileRegressionConfig()}
+	eval.Tick(ctx)
+
+	_, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "gone", "hot")
+	if err != nil {
+		t.Fatalf("open for: %v", err)
+	}
+	if open {
+		t.Fatalf("регрессия исчезнувшей транзакции осталась открытой навсегда, хотя бакет транзакции пропал из ActiveBuckets")
+	}
+	rest, err := regressions.List(ctx, pid, "open", 10)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(rest) != 0 {
+		t.Fatalf("open = %+v, want пусто: у живой транзакции нет базы, инцидент не открывается", rest)
 	}
 }

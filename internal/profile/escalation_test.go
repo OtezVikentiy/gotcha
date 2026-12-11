@@ -22,7 +22,7 @@ func TestRegressionServiceOpenUnacked(t *testing.T) {
 	ctx := context.Background()
 	pid := seedProject(t, pool)
 
-	r, _, err := svc.Open(ctx, pid, "api", "cpu", "slow", 0.1, 0.3, false)
+	r, _, err := svc.Open(ctx, pid, "api", "cpu", "", "slow", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestRegressionServiceOpenUnacked(t *testing.T) {
 		t.Fatalf("OpenUnacked[0].EscalationLevel = %d, want 0", got.EscalationLevel)
 	}
 
-	r2, _, err := svc.Open(ctx, pid, "api", "cpu", "slow2", 0.1, 0.3, false)
+	r2, _, err := svc.Open(ctx, pid, "api", "cpu", "", "slow2", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open second: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestRegressionServiceBumpEscalation(t *testing.T) {
 	ctx := context.Background()
 	pid := seedProject(t, pool)
 
-	r, _, err := svc.Open(ctx, pid, "api", "cpu", "bump", 0.1, 0.3, false)
+	r, _, err := svc.Open(ctx, pid, "api", "cpu", "", "bump", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

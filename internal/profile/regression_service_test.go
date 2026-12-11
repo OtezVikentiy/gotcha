@@ -30,11 +30,11 @@ func TestRegressionServiceOpenClose(t *testing.T) {
 	ctx := context.Background()
 	pid := seedProject(t, pool)
 
-	r, created, err := svc.Open(ctx, pid, "api", "cpu", "slow", 0.1, 0.3, false)
+	r, created, err := svc.Open(ctx, pid, "api", "cpu", "", "slow", 0.1, 0.3, false)
 	if err != nil || !created {
 		t.Fatalf("open = (%+v,%v,%v)", r, created, err)
 	}
-	if _, c2, _ := svc.Open(ctx, pid, "api", "cpu", "slow", 0.1, 0.4, false); c2 {
+	if _, c2, _ := svc.Open(ctx, pid, "api", "cpu", "", "slow", 0.1, 0.4, false); c2 {
 		t.Fatal("second open must be created=false")
 	}
 	if err := svc.Bump(ctx, r.ID, 0.4); err != nil {
@@ -46,7 +46,7 @@ func TestRegressionServiceOpenClose(t *testing.T) {
 	if ok, _ := svc.Resolve(ctx, r.ID, 0.11); ok {
 		t.Fatal("second resolve must be ok=false")
 	}
-	if _, c3, _ := svc.Open(ctx, pid, "api", "cpu", "slow", 0.1, 0.5, false); !c3 {
+	if _, c3, _ := svc.Open(ctx, pid, "api", "cpu", "", "slow", 0.1, 0.5, false); !c3 {
 		t.Fatal("open after resolve must be created=true")
 	}
 	if all, _ := svc.List(ctx, pid, "all", 10); len(all) != 2 {
@@ -76,7 +76,7 @@ func TestRegressionServiceAcknowledge(t *testing.T) {
 		t.Fatalf("insert user: %v", err)
 	}
 
-	r, _, err := svc.Open(ctx, pid, "api", "cpu", "slow", 0.1, 0.3, false)
+	r, _, err := svc.Open(ctx, pid, "api", "cpu", "", "slow", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestRegressionServiceAcknowledgeForeignProject(t *testing.T) {
 		t.Fatalf("insert user: %v", err)
 	}
 
-	r, _, err := svc.Open(ctx, pid, "api", "cpu", "slow", 0.1, 0.3, false)
+	r, _, err := svc.Open(ctx, pid, "api", "cpu", "", "slow", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestRegressionOpenConcurrentOnlyOneWins(t *testing.T) {
 	for i := 0; i < n; i++ {
 		go func(i int) {
 			defer wg.Done()
-			_, c, err := svc.Open(ctx, pid, "api", "cpu", "hot", 0.1, 0.2+float64(i)/100, false)
+			_, c, err := svc.Open(ctx, pid, "api", "cpu", "", "hot", 0.1, 0.2+float64(i)/100, false)
 			if err != nil {
 				t.Errorf("open %d: %v", i, err)
 			}
@@ -194,21 +194,21 @@ func TestRegressionServiceOpenForService(t *testing.T) {
 	ctx := context.Background()
 	pid := seedProject(t, pool)
 
-	f1, _, err := svc.Open(ctx, pid, "api", "cpu", "f1", 0.1, 0.3, false)
+	f1, _, err := svc.Open(ctx, pid, "api", "cpu", "", "f1", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open f1: %v", err)
 	}
-	f3, _, err := svc.Open(ctx, pid, "api", "cpu", "f3", 0.1, 0.3, false)
+	f3, _, err := svc.Open(ctx, pid, "api", "cpu", "", "f3", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open f3: %v", err)
 	}
-	if _, _, err := svc.Open(ctx, pid, "web", "cpu", "f2", 0.1, 0.3, false); err != nil {
+	if _, _, err := svc.Open(ctx, pid, "web", "cpu", "", "f2", 0.1, 0.3, false); err != nil {
 		t.Fatalf("open f2/web: %v", err)
 	}
-	if _, _, err := svc.Open(ctx, pid, "api", "alloc", "f2", 0.1, 0.3, false); err != nil {
+	if _, _, err := svc.Open(ctx, pid, "api", "alloc", "", "f2", 0.1, 0.3, false); err != nil {
 		t.Fatalf("open f2/alloc: %v", err)
 	}
-	f4, _, err := svc.Open(ctx, pid, "api", "cpu", "f4", 0.1, 0.3, false)
+	f4, _, err := svc.Open(ctx, pid, "api", "cpu", "", "f4", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open f4: %v", err)
 	}
@@ -216,7 +216,7 @@ func TestRegressionServiceOpenForService(t *testing.T) {
 		t.Fatalf("resolve f4 = (%v,%v)", ok, err)
 	}
 
-	got, err := svc.OpenForService(ctx, pid, "api", "cpu")
+	got, err := svc.OpenForService(ctx, pid, "api", "cpu", "")
 	if err != nil {
 		t.Fatalf("OpenForService: %v", err)
 	}
@@ -233,12 +233,12 @@ func TestRegressionServiceOpenForService(t *testing.T) {
 		t.Fatal("regression of another service/type returned under our key")
 	}
 
-	got, err = svc.OpenForService(ctx, pid, "web", "cpu")
+	got, err = svc.OpenForService(ctx, pid, "web", "cpu", "")
 	if err != nil || len(got) != 1 {
 		t.Fatalf("OpenForService(web/cpu) = %v err=%v, want only f2", keysOf(got), err)
 	}
 
-	got, err = svc.OpenForService(ctx, pid, "api", "gpu")
+	got, err = svc.OpenForService(ctx, pid, "api", "gpu", "")
 	if err != nil || len(got) != 0 {
 		t.Fatalf("OpenForService(api/gpu) = %v err=%v, want empty (no such profile type)", got, err)
 	}
@@ -253,10 +253,10 @@ func TestRegressionServiceOpenServices(t *testing.T) {
 	ctx := context.Background()
 	pid := seedProject(t, pool)
 
-	if _, _, err := svc.Open(ctx, pid, "api", "cpu", "f1", 0.1, 0.3, false); err != nil {
+	if _, _, err := svc.Open(ctx, pid, "api", "cpu", "", "f1", 0.1, 0.3, false); err != nil {
 		t.Fatalf("open f1: %v", err)
 	}
-	gone, _, err := svc.Open(ctx, pid, "web", "cpu", "f2", 0.1, 0.3, false)
+	gone, _, err := svc.Open(ctx, pid, "web", "cpu", "", "f2", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open f2/web: %v", err)
 	}
@@ -284,6 +284,76 @@ func TestRegressionServiceOpenServices(t *testing.T) {
 	services, err = svc.OpenServices(ctx)
 	if err != nil || len(services) != 1 || services[0].Service != "api" {
 		t.Fatalf("OpenServices после resolve = %v err=%v, want only api/cpu", services, err)
+	}
+}
+
+func TestRegressionServiceOpenPerTransaction(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires postgres container")
+	}
+	pool := testenv.MigratedPG(t)
+	svc := profile.NewRegressionService(pool)
+	ctx := context.Background()
+	pid := seedProject(t, pool)
+
+	r1, c1, err := svc.Open(ctx, pid, "api", "cpu", "tx-a", "hot", 0.1, 0.3, false)
+	if err != nil || !c1 {
+		t.Fatalf("open tx-a = (%+v,%v,%v)", r1, c1, err)
+	}
+	r2, c2, err := svc.Open(ctx, pid, "api", "cpu", "tx-b", "hot", 0.2, 0.4, false)
+	if err != nil || !c2 {
+		t.Fatalf("open tx-b = (%+v,%v,%v)", r2, c2, err)
+	}
+	if r1.ID == r2.ID {
+		t.Fatalf("обе транзакции получили один инцидент id %d", r1.ID)
+	}
+
+	r3, c3, err := svc.Open(ctx, pid, "api", "cpu", "tx-a", "hot", 0.1, 0.5, false)
+	if err != nil || c3 {
+		t.Fatalf("second open tx-a = (%+v,%v,%v), want created=false", r3, c3, err)
+	}
+	if r3.ID != r1.ID || r3.Transaction != "tx-a" {
+		t.Fatalf("second open вернул %+v, want существующий инцидент %d с той же транзакцией", r3, r1.ID)
+	}
+
+	r4, c4, err := svc.Open(ctx, pid, "api", "cpu", "", "hot", 0.1, 0.3, false)
+	if err != nil || !c4 {
+		t.Fatalf("open '' = (%+v,%v,%v)", r4, c4, err)
+	}
+	if r4.ID == r1.ID || r4.ID == r2.ID {
+		t.Fatalf("пустая транзакция слилась с существующим инцидентом: %+v", r4)
+	}
+
+	got, ok, err := svc.OpenFor(ctx, pid, "api", "cpu", "tx-b", "hot")
+	if err != nil || !ok || got.ID != r2.ID {
+		t.Fatalf("OpenFor tx-b = (%+v,%v,%v), want инцидент %d", got, ok, err, r2.ID)
+	}
+	if _, ok, err := svc.OpenFor(ctx, pid, "api", "cpu", "tx-c", "hot"); err != nil || ok {
+		t.Fatalf("OpenFor tx-c = (,%v,%v), want не найдено", ok, err)
+	}
+
+	m, err := svc.OpenForService(ctx, pid, "api", "cpu", "tx-a")
+	if err != nil || len(m) != 1 || m["hot"].ID != r1.ID {
+		t.Fatalf("OpenForService tx-a = %v err=%v, want только hot=%d", keysOf(m), err, r1.ID)
+	}
+	m, err = svc.OpenForService(ctx, pid, "api", "cpu", "")
+	if err != nil || len(m) != 1 || m["hot"].ID != r4.ID {
+		t.Fatalf("OpenForService '' = %v err=%v, want только hot=%d", keysOf(m), err, r4.ID)
+	}
+
+	list, err := svc.List(ctx, pid, "open", 10)
+	if err != nil || len(list) != 3 {
+		t.Fatalf("open list = %d err=%v, want 3", len(list), err)
+	}
+	txByID := map[int64]string{r1.ID: "tx-a", r2.ID: "tx-b", r4.ID: ""}
+	for _, r := range list {
+		want, known := txByID[r.ID]
+		if !known {
+			t.Fatalf("неизвестный инцидент в списке: %+v", r)
+		}
+		if r.Transaction != want {
+			t.Fatalf("инцидент %d: transaction = %q, want %q", r.ID, r.Transaction, want)
+		}
 	}
 }
 

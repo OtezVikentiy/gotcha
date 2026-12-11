@@ -140,7 +140,7 @@ func TestWebIncidentAckDispatch(t *testing.T) {
 		t.Fatalf("open trace regression: %v", err)
 	}
 
-	profReg, _, err := s.profR.Open(ctx, project.ID, "api", "cpu", "hot()", 0.1, 0.3, false)
+	profReg, _, err := s.profR.Open(ctx, project.ID, "api", "cpu", "", "hot()", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("open profile regression: %v", err)
 	}

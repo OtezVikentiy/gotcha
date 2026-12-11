@@ -19,6 +19,7 @@ type Regression struct {
 	ProjectID      int64
 	Service        string
 	ProfileType    string
+	Transaction    string
 	Function       string
 	Status         string
 	BaselineShare  float64
@@ -34,13 +35,13 @@ type Regression struct {
 	Severity       string
 }
 
-const regressionColumns = `id, project_id, service, profile_type, function, status,
+const regressionColumns = `id, project_id, service, profile_type, transaction, function, status,
 	baseline_share, peak_share, current_share, started_at, resolved_at, in_maintenance, notified_open, notified_close,
 	acknowledged_at, acknowledged_by, severity`
 
 func scanRegression(row pgx.Row) (Regression, error) {
 	var r Regression
-	err := row.Scan(&r.ID, &r.ProjectID, &r.Service, &r.ProfileType, &r.Function, &r.Status,
+	err := row.Scan(&r.ID, &r.ProjectID, &r.Service, &r.ProfileType, &r.Transaction, &r.Function, &r.Status,
 		&r.BaselineShare, &r.PeakShare, &r.CurrentShare, &r.StartedAt, &r.ResolvedAt,
 		&r.InMaintenance, &r.NotifiedOpen, &r.NotifiedClose,
 		&r.AcknowledgedAt, &r.AcknowledgedBy, &r.Severity)
@@ -57,16 +58,16 @@ func NewRegressionService(pool *pgxpool.Pool) *RegressionService {
 
 // единственный открытый инцидент держит partial-индекс: из параллельных вызовов
 // один INSERT проходит, остальные ловят конфликт и дочитывают победителя.
-func (s *RegressionService) Open(ctx context.Context, projectID int64, service, profileType, function string, base, current float64, inMaintenance bool) (Regression, bool, error) {
+func (s *RegressionService) Open(ctx context.Context, projectID int64, service, profileType, transaction, function string, base, current float64, inMaintenance bool) (Regression, bool, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO profile_regressions (project_id, service, profile_type, function, baseline_share, peak_share, current_share, in_maintenance)
-		VALUES ($1, $2, $3, $4, $5, $6, $6, $7)
-		ON CONFLICT (project_id, service, profile_type, function) WHERE status = 'open' DO NOTHING
+		INSERT INTO profile_regressions (project_id, service, profile_type, transaction, function, baseline_share, peak_share, current_share, in_maintenance)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
+		ON CONFLICT (project_id, service, profile_type, transaction, function) WHERE status = 'open' DO NOTHING
 		RETURNING `+regressionColumns,
-		projectID, service, profileType, function, base, current, inMaintenance)
+		projectID, service, profileType, transaction, function, base, current, inMaintenance)
 	r, err := scanRegression(row)
 	if errors.Is(err, pgx.ErrNoRows) {
-		existing, found, err := s.OpenFor(ctx, projectID, service, profileType, function)
+		existing, found, err := s.OpenFor(ctx, projectID, service, profileType, transaction, function)
 		if err != nil {
 			return Regression{}, false, err
 		}
@@ -81,11 +82,11 @@ func (s *RegressionService) Open(ctx context.Context, projectID int64, service, 
 	return r, true, nil
 }
 
-func (s *RegressionService) OpenFor(ctx context.Context, projectID int64, service, profileType, function string) (Regression, bool, error) {
+func (s *RegressionService) OpenFor(ctx context.Context, projectID int64, service, profileType, transaction, function string) (Regression, bool, error) {
 	row := s.pool.QueryRow(ctx,
 		"SELECT "+regressionColumns+` FROM profile_regressions
-		 WHERE project_id=$1 AND service=$2 AND profile_type=$3 AND function=$4 AND status='open'`,
-		projectID, service, profileType, function)
+		 WHERE project_id=$1 AND service=$2 AND profile_type=$3 AND transaction=$4 AND function=$5 AND status='open'`,
+		projectID, service, profileType, transaction, function)
 	r, err := scanRegression(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Regression{}, false, nil
@@ -98,11 +99,11 @@ func (s *RegressionService) OpenFor(ctx context.Context, projectID int64, servic
 
 // Без фильтра по функциям: набор нужен целиком — часть его функций могла выпасть
 // из текущего top-K, и это единственный способ заметить и закрыть их регрессии.
-func (s *RegressionService) OpenForService(ctx context.Context, projectID int64, service, profileType string) (map[string]Regression, error) {
+func (s *RegressionService) OpenForService(ctx context.Context, projectID int64, service, profileType, transaction string) (map[string]Regression, error) {
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+regressionColumns+` FROM profile_regressions
-		 WHERE project_id=$1 AND service=$2 AND profile_type=$3 AND status='open'`,
-		projectID, service, profileType)
+		 WHERE project_id=$1 AND service=$2 AND profile_type=$3 AND transaction=$4 AND status='open'`,
+		projectID, service, profileType, transaction)
 	if err != nil {
 		return nil, fmt.Errorf("profile: open regressions for service: %w", err)
 	}
@@ -118,11 +119,11 @@ func (s *RegressionService) OpenForService(ctx context.Context, projectID int64,
 	return out, rows.Err()
 }
 
-// Дополняет ActiveServices: замолчавший сервис из неё пропадает, и без этого
+// Дополняет ActiveBuckets: замолчавший бакет из неё пропадает, и без этого
 // списка его открытые регрессии никогда бы больше не оценивались.
 func (s *RegressionService) OpenServices(ctx context.Context) ([]ProjectService, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT project_id, service, profile_type FROM profile_regressions WHERE status='open'`)
+		SELECT DISTINCT project_id, service, profile_type, transaction FROM profile_regressions WHERE status='open'`)
 	if err != nil {
 		return nil, fmt.Errorf("profile: open services: %w", err)
 	}
@@ -130,7 +131,7 @@ func (s *RegressionService) OpenServices(ctx context.Context) ([]ProjectService,
 	var out []ProjectService
 	for rows.Next() {
 		var ps ProjectService
-		if err := rows.Scan(&ps.ProjectID, &ps.Service, &ps.Type); err != nil {
+		if err := rows.Scan(&ps.ProjectID, &ps.Service, &ps.Type, &ps.Transaction); err != nil {
 			return nil, fmt.Errorf("profile: open services scan: %w", err)
 		}
 		out = append(out, ps)

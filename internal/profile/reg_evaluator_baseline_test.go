@@ -35,7 +35,7 @@ func TestRegressionEvaluatorThinBaselineDoesNotOpen(t *testing.T) {
 	seedProfSample(t, ch, pid, "other", 99, 48*time.Hour)
 
 	eval.Tick(ctx)
-	if _, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); err != nil || open {
+	if _, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); err != nil || open {
 		t.Fatalf("regression opened on a thin baseline (2 own samples of slow over 7 days): open=%v err=%v", open, err)
 	}
 
@@ -50,7 +50,7 @@ func TestRegressionEvaluatorThinBaselineDoesNotOpen(t *testing.T) {
 	seedProfSample(t, ch, pid, "other", 1450, 48*time.Hour)
 
 	eval.Tick(ctx)
-	if _, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); err != nil || !open {
+	if _, open, err := regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); err != nil || !open {
 		t.Fatalf("regression must open on a solid baseline (100 own samples of slow over 7 days): open=%v err=%v", open, err)
 	}
 }

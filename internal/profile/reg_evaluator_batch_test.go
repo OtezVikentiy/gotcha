@@ -88,8 +88,8 @@ func TestRegressionEvaluatorLooksUpOpenRegressionsOnce(t *testing.T) {
 	seedProfSample(t, ch, pid, "c", 120, 5*time.Minute)
 
 	eval.Tick(ctx)
-	// 2 = 1 тиковый OpenServices (сервисы с открытыми регрессиями, добор к ActiveServices)
-	// + 1 батч OpenForService на единственный сервис проекта — не по одному на функцию.
+	// 2 = 1 тиковый OpenServices (бакеты с открытыми регрессиями, добор к ActiveBuckets)
+	// + 1 батч OpenForService на единственный бакет проекта — не по одному на функцию.
 	if n := log.openLookups(); n != 2 {
 		t.Fatalf("open-regression SELECTs on the opening tick = %d, want 2 (one Tick-level + one batched per service)", n)
 	}

@@ -59,7 +59,7 @@ func TestRegressionEvaluatorMaintenanceSuppressesNotify(t *testing.T) {
 	seedProfSample(t, ch, pid, "other", 540, 48*time.Hour)
 
 	eval.Tick(ctx)
-	rec, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow")
+	rec, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow")
 	if err != nil || !open {
 		t.Fatalf("regression must be open after breach: rec=%+v open=%v err=%v", rec, open, err)
 	}
@@ -76,7 +76,7 @@ func TestRegressionEvaluatorMaintenanceSuppressesNotify(t *testing.T) {
 	seedProfSample(t, ch, pid, "slow", 100, 5*time.Minute)
 	seedProfSample(t, ch, pid, "other", 2000, 5*time.Minute)
 	eval.Tick(ctx)
-	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); open {
+	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); open {
 		t.Fatalf("regression must be resolved after recovery")
 	}
 	if jobs, _ := ob.Claim(ctx, 10); len(jobs) != 0 {
@@ -124,7 +124,7 @@ func TestRegressionEvaluatorMaintenanceFalseStillNotifies(t *testing.T) {
 	seedProfSample(t, ch, pid, "other", 540, 48*time.Hour)
 
 	eval.Tick(ctx)
-	rec, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow")
+	rec, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow")
 	if err != nil || !open {
 		t.Fatalf("regression must be open after breach: rec=%+v open=%v err=%v", rec, open, err)
 	}
@@ -177,7 +177,7 @@ func TestRegressionEvaluatorMaintenanceCloseSuppressedByFlagAfterWindowEnds(t *t
 	seedProfSample(t, ch, pid, "other", 540, 48*time.Hour)
 
 	eval.Tick(ctx)
-	rec, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow")
+	rec, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow")
 	if err != nil || !open {
 		t.Fatalf("regression must be open after breach: rec=%+v open=%v err=%v", rec, open, err)
 	}
@@ -196,7 +196,7 @@ func TestRegressionEvaluatorMaintenanceCloseSuppressedByFlagAfterWindowEnds(t *t
 	seedProfSample(t, ch, pid, "slow", 100, 5*time.Minute)
 	seedProfSample(t, ch, pid, "other", 2000, 5*time.Minute)
 	eval.Tick(ctx)
-	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); open {
+	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); open {
 		t.Fatalf("regression must be resolved after recovery")
 	}
 	if jobs, _ := ob.Claim(ctx, 10); len(jobs) != 0 {

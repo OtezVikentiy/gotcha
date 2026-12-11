@@ -19,8 +19,12 @@ import (
 
 // сеет v строк весом 1 каждая, не одну строку весом v: MinSamples гейтит
 // число строк окна, а не сумму веса.
-func seedProfSample(t *testing.T, ch driver.Conn, projectID int64, leaf string, v uint64, ago time.Duration) {
+func seedProfSample(t *testing.T, ch driver.Conn, projectID int64, leaf string, v uint64, ago time.Duration, txs ...string) {
 	t.Helper()
+	tx := ""
+	if len(txs) > 0 {
+		tx = txs[0]
+	}
 	ctx := context.Background()
 	ts := time.Now().UTC().Add(-ago)
 	batch, err := ch.PrepareBatch(ctx, `INSERT INTO profile_samples
@@ -30,7 +34,7 @@ func seedProfSample(t *testing.T, ch driver.Conn, projectID int64, leaf string, 
 	}
 	stack := []string{"root", leaf}
 	for i := uint64(0); i < v; i++ {
-		if err := batch.Append(uint64(projectID), "cpu", "api", "", "", "go", ts, stack, uint64(1), ""); err != nil {
+		if err := batch.Append(uint64(projectID), "cpu", "api", "", tx, "go", ts, stack, uint64(1), ""); err != nil {
 			t.Fatalf("seed append: %v", err)
 		}
 	}
@@ -44,22 +48,22 @@ type countingQuery struct {
 	calls int
 }
 
-func (c *countingQuery) ActiveServices(context.Context, time.Time, time.Time) ([]profile.ProjectService, error) {
+func (c *countingQuery) ActiveBuckets(context.Context, time.Time, time.Time) ([]profile.ProjectService, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.calls++
 	return nil, errNoServices
 }
 
-func (c *countingQuery) TopFunctionShares(context.Context, int64, string, string, time.Time, time.Time, int) ([]profile.FunctionShare, error) {
+func (c *countingQuery) TopFunctionShares(context.Context, int64, string, string, string, time.Time, time.Time, int) ([]profile.FunctionShare, error) {
 	return nil, nil
 }
 
-func (c *countingQuery) FunctionSharesFor(context.Context, int64, string, string, []string, time.Time, time.Time) (map[string]profile.FunctionShare, error) {
+func (c *countingQuery) FunctionSharesFor(context.Context, int64, string, string, string, []string, time.Time, time.Time) (map[string]profile.FunctionShare, error) {
 	return nil, nil
 }
 
-func (c *countingQuery) BaselineFunctionShares(context.Context, int64, string, string, []string, int, time.Time) (map[string]profile.BaselineShare, error) {
+func (c *countingQuery) BaselineFunctionShares(context.Context, int64, string, string, string, []string, int, time.Time) (map[string]profile.BaselineShare, error) {
 	return nil, nil
 }
 
@@ -152,7 +156,7 @@ func TestRegressionEvaluatorOpenCloseAlertOnce(t *testing.T) {
 	seedProfSample(t, ch, pid, "other", 540, 48*time.Hour)
 
 	eval.Tick(ctx)
-	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); !open {
+	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); !open {
 		t.Fatalf("regression must be open after breach")
 	}
 	jobs, _ := ob.Claim(ctx, 10)
@@ -174,7 +178,7 @@ func TestRegressionEvaluatorOpenCloseAlertOnce(t *testing.T) {
 	seedProfSample(t, ch, pid, "slow", 100, 5*time.Minute)
 	seedProfSample(t, ch, pid, "other", 2000, 5*time.Minute)
 	eval.Tick(ctx)
-	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); open {
+	if _, open, _ := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); open {
 		t.Fatalf("regression must be resolved after recovery")
 	}
 	jobs3, _ := ob.Claim(ctx, 10)
@@ -185,19 +189,19 @@ func TestRegressionEvaluatorOpenCloseAlertOnce(t *testing.T) {
 
 type emptyQuery struct{}
 
-func (emptyQuery) ActiveServices(context.Context, time.Time, time.Time) ([]profile.ProjectService, error) {
+func (emptyQuery) ActiveBuckets(context.Context, time.Time, time.Time) ([]profile.ProjectService, error) {
 	return nil, nil
 }
 
-func (emptyQuery) TopFunctionShares(context.Context, int64, string, string, time.Time, time.Time, int) ([]profile.FunctionShare, error) {
+func (emptyQuery) TopFunctionShares(context.Context, int64, string, string, string, time.Time, time.Time, int) ([]profile.FunctionShare, error) {
 	return nil, nil
 }
 
-func (emptyQuery) FunctionSharesFor(context.Context, int64, string, string, []string, time.Time, time.Time) (map[string]profile.FunctionShare, error) {
+func (emptyQuery) FunctionSharesFor(context.Context, int64, string, string, string, []string, time.Time, time.Time) (map[string]profile.FunctionShare, error) {
 	return nil, nil
 }
 
-func (emptyQuery) BaselineFunctionShares(context.Context, int64, string, string, []string, int, time.Time) (map[string]profile.BaselineShare, error) {
+func (emptyQuery) BaselineFunctionShares(context.Context, int64, string, string, string, []string, int, time.Time) (map[string]profile.BaselineShare, error) {
 	return nil, nil
 }
 
@@ -205,21 +209,21 @@ type blockingQuery struct {
 	calls atomic.Int64
 }
 
-func (b *blockingQuery) ActiveServices(ctx context.Context, _, _ time.Time) ([]profile.ProjectService, error) {
+func (b *blockingQuery) ActiveBuckets(ctx context.Context, _, _ time.Time) ([]profile.ProjectService, error) {
 	b.calls.Add(1)
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
 
-func (b *blockingQuery) TopFunctionShares(context.Context, int64, string, string, time.Time, time.Time, int) ([]profile.FunctionShare, error) {
+func (b *blockingQuery) TopFunctionShares(context.Context, int64, string, string, string, time.Time, time.Time, int) ([]profile.FunctionShare, error) {
 	return nil, nil
 }
 
-func (b *blockingQuery) FunctionSharesFor(context.Context, int64, string, string, []string, time.Time, time.Time) (map[string]profile.FunctionShare, error) {
+func (b *blockingQuery) FunctionSharesFor(context.Context, int64, string, string, string, []string, time.Time, time.Time) (map[string]profile.FunctionShare, error) {
 	return nil, nil
 }
 
-func (b *blockingQuery) BaselineFunctionShares(context.Context, int64, string, string, []string, int, time.Time) (map[string]profile.BaselineShare, error) {
+func (b *blockingQuery) BaselineFunctionShares(context.Context, int64, string, string, string, []string, int, time.Time) (map[string]profile.BaselineShare, error) {
 	return nil, nil
 }
 
@@ -256,7 +260,7 @@ func TestRegressionEvaluatorTickBudgetAbortsHungTick(t *testing.T) {
 	}
 
 	if q.calls.Load() == 0 {
-		t.Error("оценщик не звал ActiveServices вовсе — тест не проверяет то, что должен")
+		t.Error("оценщик не звал ActiveBuckets вовсе — тест не проверяет то, что должен")
 	}
 	if got := eval.LastTickUnix(); got != 0 {
 		t.Errorf("LastTickUnix = %d после оборванного по дедлайну тика, want 0", got)

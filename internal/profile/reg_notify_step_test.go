@@ -32,7 +32,7 @@ func TestRegressionNotifierStepDispatchesOnlyToChannelSet(t *testing.T) {
 	}
 
 	regressions := profile.NewRegressionService(pool)
-	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "step", 0.1, 0.3, false)
+	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "", "step", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open regression: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestRegressionNotifierStepNilChannelIDsSendsToAllDeliverable(t *testing.T) 
 	}
 
 	regressions := profile.NewRegressionService(pool)
-	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "step-all", 0.1, 0.3, false)
+	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "", "step-all", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open regression: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestRegressionNotifierRecoveryDispatchesWithoutLog(t *testing.T) {
 	}
 
 	regressions := profile.NewRegressionService(pool)
-	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "recovery", 0.1, 0.3, false)
+	r, _, err := regressions.Open(ctx, pid, "api", "cpu", "", "recovery", 0.1, 0.3, false)
 	if err != nil {
 		t.Fatalf("Open regression: %v", err)
 	}

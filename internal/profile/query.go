@@ -181,25 +181,26 @@ func (q *Query) ServicesWithProfiles(ctx context.Context, projectID int64, from,
 }
 
 type ProjectService struct {
-	ProjectID int64
-	Service   string
-	Type      string
+	ProjectID   int64
+	Service     string
+	Type        string
+	Transaction string
 }
 
-func (q *Query) ActiveServices(ctx context.Context, from, to time.Time) ([]ProjectService, error) {
+func (q *Query) ActiveBuckets(ctx context.Context, from, to time.Time) ([]ProjectService, error) {
 	rows, err := q.conn.Query(ctx, `
-		SELECT DISTINCT project_id, service, profile_type FROM profile_samples
+		SELECT DISTINCT project_id, service, profile_type, transaction FROM profile_samples
 		WHERE ts >= ? AND ts < ?`, from, to)
 	if err != nil {
-		return nil, fmt.Errorf("profile: active services: %w", err)
+		return nil, fmt.Errorf("profile: active buckets: %w", err)
 	}
 	defer rows.Close()
 	var out []ProjectService
 	for rows.Next() {
 		var ps ProjectService
 		var projectID uint64
-		if err := rows.Scan(&projectID, &ps.Service, &ps.Type); err != nil {
-			return nil, fmt.Errorf("profile: active services scan: %w", err)
+		if err := rows.Scan(&projectID, &ps.Service, &ps.Type, &ps.Transaction); err != nil {
+			return nil, fmt.Errorf("profile: active buckets scan: %w", err)
 		}
 		ps.ProjectID = int64(projectID)
 		out = append(out, ps)
@@ -214,7 +215,7 @@ type FunctionShare struct {
 	Samples uint64
 }
 
-func (q *Query) TopFunctionShares(ctx context.Context, projectID int64, service, profileType string, from, to time.Time, k int) ([]FunctionShare, error) {
+func (q *Query) TopFunctionShares(ctx context.Context, projectID int64, service, profileType, transaction string, from, to time.Time, k int) ([]FunctionShare, error) {
 	rows, err := q.conn.Query(ctx, `
 		SELECT fn, self, total, samples FROM (
 			SELECT arrayElement(stack, -1) AS fn,
@@ -222,13 +223,13 @@ func (q *Query) TopFunctionShares(ctx context.Context, projectID int64, service,
 			       sum(sum(value)) OVER () AS total,
 			       count() AS samples
 			FROM profile_samples
-			WHERE project_id = ? AND service = ? AND profile_type = ? AND ts >= ? AND ts < ?
+			WHERE project_id = ? AND service = ? AND profile_type = ? AND transaction = ? AND ts >= ? AND ts < ?
 			GROUP BY fn
 		)
 		WHERE fn != '' AND total > 0
 		ORDER BY self DESC
 		LIMIT ?`,
-		projectID, service, profileType, from, to, k)
+		projectID, service, profileType, transaction, from, to, k)
 	if err != nil {
 		return nil, fmt.Errorf("profile: top function shares: %w", err)
 	}
@@ -250,7 +251,7 @@ func (q *Query) TopFunctionShares(ctx context.Context, projectID int64, service,
 
 // Тот же total, что в TopFunctionShares, но по конкретным именам, без ORDER BY/LIMIT.
 // Функция без единой строки в окне просто отсутствует в результате.
-func (q *Query) FunctionSharesFor(ctx context.Context, projectID int64, service, profileType string, functions []string, from, to time.Time) (map[string]FunctionShare, error) {
+func (q *Query) FunctionSharesFor(ctx context.Context, projectID int64, service, profileType, transaction string, functions []string, from, to time.Time) (map[string]FunctionShare, error) {
 	out := make(map[string]FunctionShare, len(functions))
 	if len(functions) == 0 {
 		return out, nil
@@ -262,11 +263,11 @@ func (q *Query) FunctionSharesFor(ctx context.Context, projectID int64, service,
 			       sum(sum(value)) OVER () AS total,
 			       count() AS samples
 			FROM profile_samples
-			WHERE project_id = ? AND service = ? AND profile_type = ? AND ts >= ? AND ts < ?
+			WHERE project_id = ? AND service = ? AND profile_type = ? AND transaction = ? AND ts >= ? AND ts < ?
 			GROUP BY fn
 		)
 		WHERE fn IN ? AND total > 0`,
-		projectID, service, profileType, from, to, functions)
+		projectID, service, profileType, transaction, from, to, functions)
 	if err != nil {
 		return nil, fmt.Errorf("profile: function shares for: %w", err)
 	}
@@ -288,7 +289,7 @@ type BaselineShare struct {
 	Samples uint64
 }
 
-func (q *Query) BaselineFunctionShares(ctx context.Context, projectID int64, service, profileType string, functions []string, baselineDays int, now time.Time) (map[string]BaselineShare, error) {
+func (q *Query) BaselineFunctionShares(ctx context.Context, projectID int64, service, profileType, transaction string, functions []string, baselineDays int, now time.Time) (map[string]BaselineShare, error) {
 	out := make(map[string]BaselineShare, len(functions))
 	if len(functions) == 0 {
 		return out, nil
@@ -303,14 +304,14 @@ func (q *Query) BaselineFunctionShares(ctx context.Context, projectID int64, ser
 				       count() AS cnt,
 				       sum(sum(value)) OVER (PARTITION BY toDate(ts)) AS day_total
 				FROM profile_samples
-				WHERE project_id = ? AND service = ? AND profile_type = ? AND ts >= ? AND ts < ?
+				WHERE project_id = ? AND service = ? AND profile_type = ? AND transaction = ? AND ts >= ? AND ts < ?
 				GROUP BY d, fn
 			)
 			WHERE day_total > 0
 		)
 		WHERE fn IN ?
 		GROUP BY fn`,
-		projectID, service, profileType, from, now, functions)
+		projectID, service, profileType, transaction, from, now, functions)
 	if err != nil {
 		return nil, fmt.Errorf("profile: baseline function shares: %w", err)
 	}

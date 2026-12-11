@@ -54,7 +54,7 @@ func TestRegressionEvaluatorNilNotifier(t *testing.T) {
 
 	eval.Tick(ctx)
 
-	if _, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "slow"); err != nil || !open {
+	if _, open, err := eval.Regressions.OpenFor(ctx, pid, "api", "cpu", "", "slow"); err != nil || !open {
 		t.Fatalf("regression must be open even without notifier (err=%v)", err)
 	}
 }

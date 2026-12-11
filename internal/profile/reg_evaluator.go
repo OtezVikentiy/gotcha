@@ -21,10 +21,10 @@ const (
 )
 
 type profileQuery interface {
-	ActiveServices(ctx context.Context, from, to time.Time) ([]ProjectService, error)
-	TopFunctionShares(ctx context.Context, projectID int64, service, profileType string, from, to time.Time, k int) ([]FunctionShare, error)
-	FunctionSharesFor(ctx context.Context, projectID int64, service, profileType string, functions []string, from, to time.Time) (map[string]FunctionShare, error)
-	BaselineFunctionShares(ctx context.Context, projectID int64, service, profileType string, functions []string, baselineDays int, now time.Time) (map[string]BaselineShare, error)
+	ActiveBuckets(ctx context.Context, from, to time.Time) ([]ProjectService, error)
+	TopFunctionShares(ctx context.Context, projectID int64, service, profileType, transaction string, from, to time.Time, k int) ([]FunctionShare, error)
+	FunctionSharesFor(ctx context.Context, projectID int64, service, profileType, transaction string, functions []string, from, to time.Time) (map[string]FunctionShare, error)
+	BaselineFunctionShares(ctx context.Context, projectID int64, service, profileType, transaction string, functions []string, baselineDays int, now time.Time) (map[string]BaselineShare, error)
 }
 
 type RegressionEvaluator struct {
@@ -88,23 +88,23 @@ func (e *RegressionEvaluator) Tick(ctx context.Context) {
 	now := time.Now().UTC()
 	recentFrom := now.Add(-time.Duration(e.Config.WindowMinutes) * time.Minute)
 
-	services, err := e.Query.ActiveServices(ctx, recentFrom, now)
+	buckets, err := e.Query.ActiveBuckets(ctx, recentFrom, now)
 	if err != nil {
-		slog.Error("profile evaluator: active services failed", "error", err)
+		slog.Error("profile evaluator: active buckets failed", "error", err)
 		e.lastTickSeconds.Store(math.Float64bits(time.Since(started).Seconds()))
 		return
 	}
 
-	// Сервис, переставший слать профили, выпадает из ActiveServices — без этого
+	// Бакет, переставший слать профили, выпадает из ActiveBuckets — без этого
 	// добора его открытые регрессии больше никогда не оценивались бы.
-	merged := services
+	merged := buckets
 	if e.Regressions != nil {
 		openServices, err := e.Regressions.OpenServices(ctx)
 		if err != nil {
 			slog.Error("profile evaluator: open services failed", "error", err)
 		} else if len(openServices) > 0 {
-			seen := make(map[ProjectService]bool, len(services))
-			for _, ps := range services {
+			seen := make(map[ProjectService]bool, len(buckets))
+			for _, ps := range buckets {
 				seen[ps] = true
 			}
 			for _, ps := range openServices {
@@ -131,14 +131,14 @@ func (e *RegressionEvaluator) Tick(ctx context.Context) {
 
 func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService, recentFrom, now time.Time) {
 	cfg := e.Config
-	shares, err := e.Query.TopFunctionShares(ctx, ps.ProjectID, ps.Service, ps.Type, recentFrom, now, cfg.TopK)
+	shares, err := e.Query.TopFunctionShares(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction, recentFrom, now, cfg.TopK)
 	if err != nil {
 		slog.Error("profile evaluator: top function shares failed",
-			"project_id", ps.ProjectID, "service", ps.Service, "error", err)
+			"project_id", ps.ProjectID, "service", ps.Service, "transaction", ps.Transaction, "error", err)
 		return
 	}
 
-	opens, err := e.Regressions.OpenForService(ctx, ps.ProjectID, ps.Service, ps.Type)
+	opens, err := e.Regressions.OpenForService(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction)
 	if err != nil {
 		slog.Error("profile evaluator: open-for-service failed",
 			"project_id", ps.ProjectID, "service", ps.Service, "error", err)
@@ -159,7 +159,7 @@ func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService
 		}
 	}
 	if len(orphanNames) > 0 {
-		orphanShares, err := e.Query.FunctionSharesFor(ctx, ps.ProjectID, ps.Service, ps.Type, orphanNames, recentFrom, now)
+		orphanShares, err := e.Query.FunctionSharesFor(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction, orphanNames, recentFrom, now)
 		if err != nil {
 			slog.Error("profile evaluator: orphan function shares failed",
 				"project_id", ps.ProjectID, "service", ps.Service, "error", err)
@@ -185,7 +185,7 @@ func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService
 			}
 		}
 
-		baselines, err := e.Query.BaselineFunctionShares(ctx, ps.ProjectID, ps.Service, ps.Type, names, cfg.BaselineDays, cutoff)
+		baselines, err := e.Query.BaselineFunctionShares(ctx, ps.ProjectID, ps.Service, ps.Type, ps.Transaction, names, cfg.BaselineDays, cutoff)
 		if err != nil {
 			slog.Error("profile evaluator: baseline shares failed",
 				"project_id", ps.ProjectID, "service", ps.Service, "error", err)
@@ -210,15 +210,15 @@ func (e *RegressionEvaluator) evalService(ctx context.Context, ps ProjectService
 
 func (e *RegressionEvaluator) evalFunction(ctx context.Context, ps ProjectService, sh FunctionShare, base float64, baseSamples uint64, open Regression, hasOpen bool, now time.Time) {
 	cfg := e.Config
-	projectID, service, profileType, function := ps.ProjectID, ps.Service, ps.Type, sh.Function
+	projectID, service, profileType, transaction, function := ps.ProjectID, ps.Service, ps.Type, ps.Transaction, sh.Function
 	recent, samples := sh.Share, sh.Samples
 
 	switch Decide(base, recent, baseSamples, samples, cfg, hasOpen).Kind {
 	case DecisionOpen:
 		inMaint := e.inMaintenance(ctx, projectID, now)
-		rec, created, err := e.Regressions.Open(ctx, projectID, service, profileType, function, base, recent, inMaint)
+		rec, created, err := e.Regressions.Open(ctx, projectID, service, profileType, transaction, function, base, recent, inMaint)
 		if err != nil {
-			slog.Error("profile evaluator: open failed", "project_id", projectID, "function", function, "error", err)
+			slog.Error("profile evaluator: open failed", "project_id", projectID, "transaction", transaction, "function", function, "error", err)
 			return
 		}
 		if !created {
