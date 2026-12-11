@@ -232,10 +232,12 @@ func TestTickClosesRegressionOfDisappearedTransaction(t *testing.T) {
 	now := time.Now().UTC()
 	// Данные транзакции "gone" — за пределами recent-окна; "live" шлёт постоянно,
 	// поэтому бакет сервиса с транзакцией "live" остаётся в ActiveBuckets.
+	// Доля hot в live (0.5) нарочно не равна current исчезнувшей (0.1): orphan-lookup
+	// без потранзакционного фильтра вернул бы 0.5 и оставил инцидент открытым (Bump).
 	seedFnRows(t, ch, pid, "hot", 100, now.Add(-2*time.Hour), "gone")
 	seedFnRows(t, ch, pid, "other", 900, now.Add(-2*time.Hour), "gone")
-	seedFnRows(t, ch, pid, "hot", 100, now.Add(-10*time.Minute), "live")
-	seedFnRows(t, ch, pid, "other", 900, now.Add(-10*time.Minute), "live")
+	seedFnRows(t, ch, pid, "hot", 500, now.Add(-10*time.Minute), "live")
+	seedFnRows(t, ch, pid, "other", 500, now.Add(-10*time.Minute), "live")
 
 	regressions := NewRegressionService(pool)
 	if _, created, err := regressions.Open(ctx, pid, "api", "cpu", "gone", "hot", 0.1, 0.1, false); err != nil || !created {
