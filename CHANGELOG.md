@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-12
+
 ### Changed
 - Profile regression detection moved to per-transaction granularity: function
   self shares and their baseline are now computed within a single
