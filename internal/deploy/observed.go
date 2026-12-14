@@ -19,18 +19,12 @@ func (s *Store) RecordObserved(ctx context.Context, projectID int64, environment
 		version:     capStr(version, maxVersion),
 	}
 
-	// Ключ кэшируется ДО INSERT и откатывается при ошибке: иначе повторные
-	// события провалившегося ключа никогда больше не дойдут до БД.
 	s.observedMu.Lock()
 	if elem, ok := s.observed[key]; ok {
 		s.observedOrder.MoveToBack(elem)
 		s.observedMu.Unlock()
 		return nil
 	}
-	if len(s.observed) >= s.observedMax {
-		s.evictOldestObservedLocked()
-	}
-	s.observed[key] = s.observedOrder.PushBack(key)
 	s.observedMu.Unlock()
 
 	// ON CONFLICT DO NOTHING без RETURNING: RowsAffected 0 (конфликт) — тоже успех.
@@ -42,6 +36,19 @@ func (s *Store) RecordObserved(ctx context.Context, projectID int64, environment
 		s.forgetObserved(key)
 		return fmt.Errorf("deploy: observed: %w", err)
 	}
+
+	// Ключ кэшируется только после успешного statement: провалившийся вызов
+	// не кэшируется, и следующая попытка гарантированно доходит до БД.
+	s.observedMu.Lock()
+	if elem, ok := s.observed[key]; ok {
+		s.observedOrder.MoveToBack(elem)
+	} else {
+		if len(s.observed) >= s.observedMax {
+			s.evictOldestObservedLocked()
+		}
+		s.observed[key] = s.observedOrder.PushBack(key)
+	}
+	s.observedMu.Unlock()
 	return nil
 }
 

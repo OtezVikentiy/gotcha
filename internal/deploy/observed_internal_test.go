@@ -103,8 +103,8 @@ func TestObservedLRUEvictsOldest(t *testing.T) {
 	})
 }
 
-func TestObservedErrorForgetsKey(t *testing.T) {
-	st, _ := setupObservedStore(t, 2)
+func TestObservedErrorDoesNotCacheKey(t *testing.T) {
+	st, pid := setupObservedStore(t, 2)
 	ctx := context.Background()
 
 	const ghost = int64(424242)
@@ -116,6 +116,33 @@ func TestObservedErrorForgetsKey(t *testing.T) {
 		t.Fatalf("ошибка = %q, want обёрнутую с префиксом deploy: observed:", err)
 	}
 	if hasObserved(st, ghost, "prod", "v1") {
-		t.Fatal("после ошибки ключ обязан отсутствовать в кэше — следующая попытка должна дойти до БД")
+		t.Fatal("после ошибки ключ обязан отсутствовать в кэше")
+	}
+
+	// Кэшированный ключ вернул бы nil без БД-запроса — повтор обязан снова дойти до БД.
+	if err := st.RecordObserved(ctx, ghost, "prod", "v1"); err == nil {
+		t.Fatal("повтор провалившегося ключа = nil, want снова ошибку (следующая попытка доходит до БД)")
+	}
+
+	if err := st.RecordObserved(ctx, pid, "prod", "v1"); err != nil {
+		t.Fatalf("RecordObserved с валидным pid после ошибки: %v", err)
+	}
+	if n := countDeployments(t, st, pid, "v1"); n != 1 {
+		t.Fatalf("строк v1 в БД = %d, want 1", n)
+	}
+}
+
+func TestObservedRepeatKeySkipsDB(t *testing.T) {
+	st, pid := setupObservedStore(t, 2)
+
+	if err := st.RecordObserved(context.Background(), pid, "prod", "v1"); err != nil {
+		t.Fatalf("RecordObserved: %v", err)
+	}
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Любой БД-запрос на отменённом контексте вернул бы ошибку — только кэш даёт nil.
+	if err := st.RecordObserved(cancelled, pid, "prod", "v1"); err != nil {
+		t.Fatalf("повтор прогретого ключа = %v, want nil без БД-запроса", err)
 	}
 }
