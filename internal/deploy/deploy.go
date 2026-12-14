@@ -75,18 +75,26 @@ func newStoreWithLimit(pool *pgxpool.Pool, maxEntries int) *Store {
 }
 
 func (s *Store) Record(ctx context.Context, projectID int64, d Deployment) (Deployment, error) {
-	if d.DeployedAt.IsZero() {
-		d.DeployedAt = time.Now().UTC()
-	}
 	d.ProjectID = projectID
 	d.Version = capStr(d.Version, maxVersion)
 	d.Environment = capStr(d.Environment, maxEnvironment)
 	d.URL = capStr(d.URL, maxURL)
 	d.Changelog = capStr(d.Changelog, maxChangelog)
+	var deployedAt *time.Time
+	if !d.DeployedAt.IsZero() {
+		deployedAt = &d.DeployedAt
+	}
+	// В DO UPDATE deployed_at берётся из $4, а не из excluded: там значение уже
+	// прошло COALESCE с now() и повтор без явного времени сдвинул бы маркер.
 	row := s.pool.QueryRow(ctx,
 		`INSERT INTO deployments (project_id, version, environment, deployed_at, url, changelog)
-		 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`,
-		projectID, d.Version, d.Environment, d.DeployedAt, d.URL, d.Changelog)
+		 VALUES ($1, $2, $3, COALESCE($4, now()), $5, $6)
+		 ON CONFLICT (project_id, environment, version) DO UPDATE SET
+		   url = COALESCE(NULLIF(excluded.url, ''), deployments.url),
+		   changelog = COALESCE(NULLIF(excluded.changelog, ''), deployments.changelog),
+		   deployed_at = COALESCE($4, deployments.deployed_at)
+		 RETURNING id, created_at`,
+		projectID, d.Version, d.Environment, deployedAt, d.URL, d.Changelog)
 	if err := row.Scan(&d.ID, &d.CreatedAt); err != nil {
 		return Deployment{}, fmt.Errorf("deploy: record: %w", err)
 	}
