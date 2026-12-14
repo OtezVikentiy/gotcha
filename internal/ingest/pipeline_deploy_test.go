@@ -242,18 +242,29 @@ func TestPipelineReleaseGuardNilIsNoop(t *testing.T) {
 }
 
 func TestPipelineEmptyReleaseNotCountedByGuard(t *testing.T) {
-	stub := &stubDeployRecorder{}
-	fb := &fakeBatcher{}
-	p := deployPipeline(stub, fb)
-	p.deployReleaseGuard = NewCardinalityGuard(2, time.Hour)
-
-	p.process(task{projectID: 42, ev: &ParsedEvent{EventID: "e1", Release: "", Environment: "prod"}})
-
-	if calls := stub.recorded(); len(calls) != 0 {
-		t.Fatalf("вызовов RecordObserved = %d, want 0: %v", len(calls), calls)
+	cases := []struct {
+		name    string
+		release string
+	}{
+		{"пустой release", ""},
+		{"release только из пробелов", "  "},
 	}
-	if n := p.deployReleaseGuard.TrackedValues(); n != 0 {
-		t.Fatalf("значений в гарде = %d, want 0: пустой release отсекается фильтром до гарда и бюджет не тратит", n)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &stubDeployRecorder{}
+			fb := &fakeBatcher{}
+			p := deployPipeline(stub, fb)
+			p.deployReleaseGuard = NewCardinalityGuard(2, time.Hour)
+
+			p.process(task{projectID: 42, ev: &ParsedEvent{EventID: "e1", Release: tc.release, Environment: "prod"}})
+
+			if calls := stub.recorded(); len(calls) != 0 {
+				t.Fatalf("вызовов RecordObserved = %d, want 0: %v", len(calls), calls)
+			}
+			if n := p.deployReleaseGuard.TrackedValues(); n != 0 {
+				t.Fatalf("значений в гарде = %d, want 0: пустой/пробельный release отсекается фильтром до гарда и бюджет не тратит", n)
+			}
+		})
 	}
 }
 
