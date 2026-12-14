@@ -967,8 +967,8 @@ func runServer(ctx context.Context, cfg Config, memLimitBytes int64) error {
 		selfMetrics.Add(selfmetrics.Counter, "gotcha_pipeline_backpressure_wait_seconds_total",
 			"Total time ingest workers spent waiting for room in a saturated write buffer.",
 			nil, pipeline.BackpressureWaitSeconds)
-		// POST /deployments и авто-запись из сигналов делят один Store — общий
-		// LRU-дедуп; от расхождения кэшей защищает UNIQUE-индекс.
+		// Один Store: авто-запись и явный POST сходятся на одной строке, конфликт
+		// разруливает UNIQUE-индекс + ON CONFLICT; LRU-дедуп — только observed-путь.
 		deployStore := deploy.NewStore(pg)
 		pipeline.Deploy = deployStore
 		pipeline.Alerts = evaluator

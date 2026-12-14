@@ -136,10 +136,11 @@ appears for the (environment, version) pair:
   "first sighting of the release";
 - `url` and `changelog` — empty until an explicit POST fills them in.
 
-Repeated events with the same release don't create duplicates. Records
-appear from any accepted traffic — server-side and browser SDKs alike. There
-is no separate setting: automatic recording works as long as the server
-accepts telemetry.
+Repeated events with the same release don't create duplicates. Events whose
+environment is `<cardinality-limit>` (see [Cardinality](/docs/cardinality))
+don't create an automatic record. Records appear from any accepted traffic —
+server-side and browser SDKs alike. There is no separate setting: automatic
+recording works as long as the server accepts telemetry.
 
 An explicit POST with the same `environment` and `version` enriches the
 automatic record: non-empty `url` and `changelog` are filled in or

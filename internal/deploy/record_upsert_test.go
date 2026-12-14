@@ -111,3 +111,42 @@ func TestRecordFirstInsertDefaultsNow(t *testing.T) {
 		t.Fatalf("deployed_at = %v, want now±5s (%v)", row.DeployedAt, now)
 	}
 }
+
+func TestRecordOverObservedEnrichesWithoutTimeShiftAndSurvivesLRUHit(t *testing.T) {
+	st, pid := setupProject(t)
+	ctx := context.Background()
+
+	if err := st.RecordObserved(ctx, pid, "prod", "v9.5.0"); err != nil {
+		t.Fatalf("RecordObserved: %v", err)
+	}
+	auto := recentOne(t, st, pid)
+	if auto.URL != "" || auto.Changelog != "" {
+		t.Fatalf("url=%q changelog=%q у авто-записи, want пусто", auto.URL, auto.Changelog)
+	}
+
+	got, err := st.Record(ctx, pid, deploy.Deployment{Version: "v9.5.0", Environment: "prod", URL: "https://ci/95", Changelog: "fix: observed seam"})
+	if err != nil {
+		t.Fatalf("Record без явного времени поверх авто-записи: %v", err)
+	}
+	if got.ID != auto.ID {
+		t.Fatalf("Record вернул id=%d, want %d авто-записи: POST дополняет, а не дублирует", got.ID, auto.ID)
+	}
+	row := recentOne(t, st, pid)
+	if row.URL != "https://ci/95" || row.Changelog != "fix: observed seam" {
+		t.Fatalf("после POST url=%q changelog=%q, want %q/%q", row.URL, row.Changelog, "https://ci/95", "fix: observed seam")
+	}
+	if !row.DeployedAt.Equal(auto.DeployedAt) {
+		t.Fatalf("POST без явного времени сдвинул deployed_at на %v, want сохранённый %v", row.DeployedAt, auto.DeployedAt)
+	}
+
+	// Любой БД-запрос на отменённом контексте вернул бы ошибку — только попадание в LRU даёт nil.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := st.RecordObserved(cancelled, pid, "prod", "v9.5.0"); err != nil {
+		t.Fatalf("повторный RecordObserved тем же ключом = %v, want nil: LRU-hit без обращения к БД", err)
+	}
+	after := recentOne(t, st, pid)
+	if after.ID != row.ID || after.URL != row.URL || after.Changelog != row.Changelog || !after.DeployedAt.Equal(row.DeployedAt) {
+		t.Fatalf("после LRU-hit строка = %+v, want без изменений %+v: обогащение переживает hit", after, row)
+	}
+}
