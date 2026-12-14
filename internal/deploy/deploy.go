@@ -35,6 +35,9 @@ const (
 
 // Не `cap`: имя шадовило бы builtin.
 func capStr(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
 	r := []rune(s)
 	if len(r) > n {
 		return string(r[:n])

@@ -36,7 +36,9 @@ LEFT JOIN changelog_pick AS cp
       AND cp.environment = r.environment
       AND cp.version = r.version
 WHERE dep.id = r.id
-  AND r.rn = 1;
+  AND r.rn = 1
+  AND (dep.url IS DISTINCT FROM COALESCE(up.url, dep.url)
+       OR dep.changelog IS DISTINCT FROM COALESCE(cp.changelog, dep.changelog));
 
 DELETE FROM deployments AS dep
 USING (
