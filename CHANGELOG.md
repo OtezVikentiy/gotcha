@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-14
+
 ### Added
 - Deployments are now also recorded automatically from ingest telemetry: the
   first event or transaction of a project carrying a non-empty release
