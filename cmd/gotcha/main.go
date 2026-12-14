@@ -967,6 +967,10 @@ func runServer(ctx context.Context, cfg Config, memLimitBytes int64) error {
 		selfMetrics.Add(selfmetrics.Counter, "gotcha_pipeline_backpressure_wait_seconds_total",
 			"Total time ingest workers spent waiting for room in a saturated write buffer.",
 			nil, pipeline.BackpressureWaitSeconds)
+		// POST /deployments и авто-запись из сигналов делят один Store — общий
+		// LRU-дедуп; от расхождения кэшей защищает UNIQUE-индекс.
+		deployStore := deploy.NewStore(pg)
+		pipeline.Deploy = deployStore
 		pipeline.Alerts = evaluator
 		pipeline.Spans = spanWriter
 		pipeline.Perf = trace.NewIssueService(pg)
@@ -1032,7 +1036,7 @@ func runServer(ctx context.Context, cfg Config, memLimitBytes int64) error {
 		ingestHandler.ProfileQuota = ingest.NewOrgProfileQuota(orgSvc)
 		ingestHandler.Logs = logWriter
 		ingestHandler.LogQuota = ingest.NewOrgLogQuota(orgSvc)
-		ingestHandler.Deploy = deploy.NewStore(pg)
+		ingestHandler.Deploy = deployStore
 		ingestHandler.DropCounter = orgSvc
 		// По метрике на причину: "ключа нет вовсе" и "ключ чужого проекта"
 		// требуют разных действий оператора, общий счётчик их не различал бы.

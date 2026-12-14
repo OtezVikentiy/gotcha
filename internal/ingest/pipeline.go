@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,6 +41,10 @@ type PerfNotifier interface {
 // жизненного цикла инцидента, общий интерфейс добавил бы зависимость ради формы.
 type MaintenanceChecker interface {
 	InMaintenance(ctx context.Context, projectID int64, at time.Time) (bool, error)
+}
+
+type DeploymentRecorder interface {
+	RecordObserved(ctx context.Context, projectID int64, environment, version string) error
 }
 
 type issueUpserter interface {
@@ -84,6 +89,9 @@ type Pipeline struct {
 
 	// nil — scrubbing выключен, методы Scrubber nil-safe (вызываются без проверки).
 	Scrub *scrub.Scrubber
+
+	// nil — авто-запись деплоев из release выключена.
+	Deploy DeploymentRecorder
 
 	testPerfBudget time.Duration
 
@@ -620,7 +628,31 @@ func (p *Pipeline) Close(ctx context.Context) error {
 	return drainErr
 }
 
+// Ошибка записи деплоя не роняет задачу: хук логирует её, обработка продолжается.
+func (p *Pipeline) recordDeploy(t task) {
+	if p.Deploy == nil {
+		return
+	}
+	var release, env string
+	switch {
+	case t.tx != nil:
+		release, env = t.tx.Release, t.tx.Environment
+	case t.ev != nil:
+		release, env = t.ev.Release, t.ev.Environment
+	}
+	if strings.TrimSpace(release) == "" || env == CardinalityOverflow {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := p.Deploy.RecordObserved(ctx, t.projectID, env, release); err != nil {
+		slog.Error("auto deployment record failed, task still processed",
+			"project_id", t.projectID, "release", release, "environment", env, "error", err)
+	}
+}
+
 func (p *Pipeline) process(t task) {
+	p.recordDeploy(t)
 	if t.tx != nil {
 		p.processTransaction(t.orgID, t.projectID, *t.tx)
 		return
