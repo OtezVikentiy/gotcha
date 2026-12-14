@@ -1,9 +1,11 @@
 package deploy
 
 import (
+	"container/list"
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -48,12 +50,28 @@ func scanDeployment(row pgx.Row) (Deployment, error) {
 	return d, err
 }
 
+const maxObservedEntries = 10000
+
 type Store struct {
 	pool *pgxpool.Pool
+
+	observedMu    sync.Mutex
+	observed      map[observedKey]*list.Element
+	observedOrder *list.List
+	observedMax   int
 }
 
 func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+	return newStoreWithLimit(pool, maxObservedEntries)
+}
+
+func newStoreWithLimit(pool *pgxpool.Pool, maxEntries int) *Store {
+	return &Store{
+		pool:          pool,
+		observed:      make(map[observedKey]*list.Element),
+		observedOrder: list.New(),
+		observedMax:   maxEntries,
+	}
 }
 
 func (s *Store) Record(ctx context.Context, projectID int64, d Deployment) (Deployment, error) {
