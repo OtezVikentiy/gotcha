@@ -39,11 +39,14 @@ func TestMigrate0100DedupsDeployments(t *testing.T) {
 	t2 := base.Add(2 * time.Hour)
 	tB := base.Add(3 * time.Hour)
 	tC := base.Add(4 * time.Hour)
+	tDearly := base.Add(5 * time.Hour)
+	tDlate := base.Add(6 * time.Hour)
 	ca0 := base.Add(-72 * time.Hour)
 	ca1 := base.Add(-48 * time.Hour)
 	ca2 := base.Add(-24 * time.Hour)
 	caB := base.Add(-12 * time.Hour)
 	caC := base.Add(-6 * time.Hour)
+	caD := base.Add(-3 * time.Hour)
 
 	const seedSQL = `
 		INSERT INTO deployments (project_id, environment, version, deployed_at, url, changelog, created_at)
@@ -64,6 +67,12 @@ func TestMigrate0100DedupsDeployments(t *testing.T) {
 	var c0 int64
 	mustScan(t, pool, &c0, seedSQL, projectID, "staging", "vC", tC, "uC", "", caC)
 
+	// Ключ D: порядок id расходится с хронологией — строка с поздним deployed_at
+	// (и непустым url) вставлена первой, с ранним — второй.
+	var d0, d1 int64
+	mustScan(t, pool, &d0, seedSQL, projectID, "prod", "vD", tDlate, "uD", "", caD)
+	mustScan(t, pool, &d1, seedSQL, projectID, "prod", "vD", tDearly, "", "", caD)
+
 	if err := db.MigratePGTo(dsn, 100); err != nil {
 		t.Fatalf("migrate to 100 (must survive pre-existing duplicates): %v", err)
 	}
@@ -72,8 +81,8 @@ func TestMigrate0100DedupsDeployments(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM deployments").Scan(&total); err != nil {
 		t.Fatalf("count after up: %v", err)
 	}
-	if total != 3 {
-		t.Fatalf("строк в deployments после дедупа = %d, want 3 (по одной на ключ)", total)
+	if total != 4 {
+		t.Fatalf("строк в deployments после дедупа = %d, want 4 (по одной на ключ)", total)
 	}
 
 	var aID int64
@@ -128,6 +137,25 @@ func TestMigrate0100DedupsDeployments(t *testing.T) {
 			cURL, cDeployed, cCreated, tC, caC)
 	}
 
+	var dID int64
+	var dDeployed time.Time
+	var dURL string
+	if err := pool.QueryRow(ctx,
+		"SELECT id, deployed_at, url FROM deployments WHERE project_id = $1 AND environment = 'prod' AND version = 'vD'",
+		projectID).
+		Scan(&dID, &dDeployed, &dURL); err != nil {
+		t.Fatalf("select ключа D после up: %v", err)
+	}
+	if dID != d1 {
+		t.Errorf("keeper ключа D: id = %d, want %d (ранний deployed_at важнее меньшего id %d)", dID, d1, d0)
+	}
+	if !dDeployed.Equal(tDearly) {
+		t.Errorf("deployed_at ключа D = %s, want %s (время keeper'а — раннее, не первой вставки)", dDeployed, tDearly)
+	}
+	if dURL != "uD" {
+		t.Errorf("url ключа D = %q, want uD (перенесён из строки с поздним deployed_at)", dURL)
+	}
+
 	if _, err := pool.Exec(ctx,
 		"INSERT INTO deployments (project_id, environment, version, deployed_at) VALUES ($1, 'prod', 'vA', $2)",
 		projectID, base.Add(9*time.Hour)); err == nil {
@@ -158,7 +186,7 @@ func TestMigrate0100DedupsDeployments(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM deployments").Scan(&total); err != nil {
 		t.Fatalf("count after down: %v", err)
 	}
-	if total != 3 {
-		t.Errorf("строк в deployments после down = %d, want 3 (дедуп необратим, дубли не воскресли)", total)
+	if total != 4 {
+		t.Errorf("строк в deployments после down = %d, want 4 (дедуп необратим, дубли не воскресли)", total)
 	}
 }
