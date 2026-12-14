@@ -93,6 +93,10 @@ type Pipeline struct {
 	// nil — авто-запись деплоев из release выключена.
 	Deploy DeploymentRecorder
 
+	// Отдельный от общего гарда instance: release не входит в ключ сортировки
+	// ClickHouse, лимит лишь не даёт churn-release писать в PG на каждое событие.
+	deployReleaseGuard *CardinalityGuard
+
 	testPerfBudget time.Duration
 
 	testBackpressureBudget time.Duration
@@ -295,11 +299,12 @@ type task struct {
 // saturationOf запаниковал бы в Saturation() при разыменовании.
 func NewPipeline(issues *issue.Service, batcher *event.Batcher) *Pipeline {
 	p := &Pipeline{
-		issues:  issues,
-		queue:   make(chan task, 1000),
-		workers: 4,
-		dropped: newDropCounters(),
-		dropAgg: make(map[dropAggKey]int64),
+		issues:             issues,
+		queue:              make(chan task, 1000),
+		workers:            4,
+		dropped:            newDropCounters(),
+		dropAgg:            make(map[dropAggKey]int64),
+		deployReleaseGuard: NewCardinalityGuard(defaultCardinalityLimit, defaultCardinalityWindow),
 	}
 	if batcher != nil {
 		p.batcher = batcher
@@ -641,6 +646,9 @@ func (p *Pipeline) recordDeploy(t task) {
 		release, env = t.ev.Release, t.ev.Environment
 	}
 	if strings.TrimSpace(release) == "" || env == CardinalityOverflow {
+		return
+	}
+	if p.deployReleaseGuard.Value(t.projectID, "release", release) == CardinalityOverflow {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
