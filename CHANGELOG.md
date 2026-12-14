@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Build toolchain updated to Go 1.26.12, closing five standard-library
+  vulnerabilities reachable from the HTTP uptime checker, web form parsing
+  and CSV export (GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051,
+  GO-2026-7052). No third-party module vulnerabilities were found.
+
 ## [1.11.0] - 2026-12-14
 
 ### Added
