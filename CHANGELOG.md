@@ -9,6 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Deployments are now also recorded automatically from ingest telemetry: the
+  first event or transaction of a project carrying a non-empty release
+  creates a deployment record for that (environment, version) pair. Its
+  `deployed_at` is the moment the server first saw the release (UTC), not the
+  moment of the actual rollout, and `url`/`changelog` stay empty until an
+  explicit `POST /api/v1/{project}/deployments` fills them in. Repeated
+  events with the same release create no duplicates; any accepted traffic
+  counts, browser SDK included. There is no separate setting — automatic
+  recording is always on while the server accepts telemetry.
+
+### Changed
+- `POST /api/v1/{project}/deployments` for an (environment, version) pair
+  that already exists — including one recorded automatically — no longer
+  stores a second record: it enriches the existing one. Non-empty `url` and
+  `changelog` are filled in or overwritten, empty ones leave the stored
+  values intact, and `deployed_at` changes only when a valid time is
+  explicitly sent in the body; repeated POSTs are idempotent. The response is
+  unchanged (`200` with `{"id": <n>}`). Upgrade note: the schema migration
+  behind this change permanently merges existing duplicate deployment
+  records — per (project, environment, version) the earliest record is kept,
+  the first non-empty `url` and `changelog` across its duplicates are merged
+  into it, and the remaining rows are deleted. Rolling the binary back to a
+  previous version is only possible together with the down migration (which
+  drops the unique index); the merged duplicates are not restored.
+
 ## [1.10.0] - 2026-12-12
 
 ### Changed

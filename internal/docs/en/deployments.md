@@ -1,9 +1,10 @@
 # Deployments
 
-A record of your releases: each deployment your CI reports shows up as a
-vertical marker on the project's charts, in a dedicated list, and next to the
-regressions it precedes — so "what changed right before this went wrong"
-becomes a link instead of a guess.
+A record of your releases: each deployment — reported by your CI or recorded
+automatically from the telemetry — shows up as a vertical marker on the
+project's charts, in a dedicated list, and next to the regressions it
+precedes — so "what changed right before this went wrong" becomes a link
+instead of a guess.
 
 ## What you get
 
@@ -12,15 +13,16 @@ becomes a link instead of a guess.
   with the version. A latency spike that lines up with a release is visible at
   a glance.
 - **A deployments list.** The **"Deployments"** subsection of the Performance
-  area lists every reported release newest-first: version, environment, when,
-  the changelog, and a link back to the CI run or release page.
+  area lists every release newest-first: version, environment, when, the
+  changelog, and a link back to the CI run or release page.
 - **Regression attribution.** On the regressions list, a regression that
   started within 7 days after a deployment is annotated with "after deploy
   vX" — the most likely change to have introduced it, one click from the
   deployments list.
 
 Nothing is required for the rest of the product to keep working: if no CI
-reports deployments, there are simply no markers and the list is empty.
+reports deployments and the telemetry carries no release, there are simply no
+markers and the list is empty.
 
 ## Pushing a deployment from CI
 
@@ -68,12 +70,14 @@ A single JSON object describing one deployment:
 |---|---|---|
 | `version` | required | The release identifier (`v1.4.2`, a git SHA, a build number). An empty or missing value returns `400`. |
 | `environment` | optional | The environment the release went to (`prod`, `staging`, …). Used to tell releases of different environments apart. |
-| `deployed_at` | optional | When the release happened — an RFC3339 string (`"2026-08-18T12:00:00Z"`) or unix time in seconds as a number. Missing, empty, or unparsable — the server's receive time is used instead. |
+| `deployed_at` | optional | When the release happened — an RFC3339 string (`"2026-08-18T12:00:00Z"`) or unix time in seconds as a number. Missing, empty, or unparsable — a new record gets the server's receive time; an existing record keeps its time. |
 | `url` | optional | A link back to the CI run or the release page. Rendered as an outbound link in the list (only `http`/`https` become a link; anything else stays plain text). |
 | `changelog` | optional | Free-form text of what changed. Shown in the list with line breaks preserved. |
 
 On success the response is `200 OK` with the body `{"id": <n>}`, the id of the
-stored record.
+stored record. If a record with the same `environment` and `version` already
+exists — one recorded automatically, say — the request enriches it instead of
+adding a duplicate (see "Automatic records" below).
 
 ### GitHub Actions
 
@@ -118,6 +122,37 @@ notify-gotcha:
 > `gotcha_ingest_deprecated_path_total{path="/api/{project}/deployments/"}`
 > tells you whether anything still uses the old path.
 
+## Automatic records
+
+Besides the explicit request from CI, gotcha keeps deployment records on its
+own — from the project's incoming telemetry. As soon as the server accepts
+the first event or transaction with a non-empty release, a deployment record
+appears for the (environment, version) pair:
+
+- `version` — the release from the telemetry, as is;
+- `environment` — as in the project's events; an empty value is valid;
+- `deployed_at` — the moment the server accepted the first event with that
+  release (UTC), not the moment of the actual rollout: the marker means
+  "first sighting of the release";
+- `url` and `changelog` — empty until an explicit POST fills them in.
+
+Repeated events with the same release don't create duplicates. Records
+appear from any accepted traffic — server-side and browser SDKs alike. There
+is no separate setting: automatic recording works as long as the server
+accepts telemetry.
+
+An explicit POST with the same `environment` and `version` enriches the
+automatic record: non-empty `url` and `changelog` are filled in or
+overwritten, empty ones don't erase what is already stored; `deployed_at`
+changes only when a valid time is explicitly sent in the request body.
+A repeated POST is idempotent. The usual flow: the release is out and the SDK
+is already sending telemetry with the new release — the marker appeared on
+its own, and the deploy job later adds the link and the changelog.
+
+Retention (`GOTCHA_DEPLOY_RETENTION_DAYS`, see
+[Configuration](/docs/configuration)) applies to automatic records just like
+to ordinary ones.
+
 ## Where the markers appear
 
 The version-labelled markers are drawn on every time-series chart of a
@@ -130,7 +165,8 @@ visible window aren't drawn.
 ## The deployments screen
 
 `/projects/{id}/deployments` ("Deployments" in the Performance navigation)
-lists the project's reported deployments, newest first. Each row shows the
+lists the project's deployments — reported by CI and recorded automatically —
+newest first. Each row shows the
 version, environment, when it happened (relative time), the changelog with its
 line breaks, and — if a `url` was sent — a link out to the CI run or release
 page. An empty project shows an empty state with these instructions.
