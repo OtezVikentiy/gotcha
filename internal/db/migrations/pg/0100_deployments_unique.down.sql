@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS deployments_project_env_version_uidx;
